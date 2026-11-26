@@ -127,6 +127,16 @@ gh release upload binaries-0.2.2 -R hvkeyn/deepseek-harness dist\skills\hvkeyn-s
 
 Attach it to the **same** release as `nightly.yml`: `releases/latest/download/nightly.yml` resolves through the newest normal release, so a separate skills-only release would take the "latest" slot and break the update check. The package holds the `.md` files from `.dsh/skills`, a `manifest.json` listing each skill's name and summary, and an install note pointing at `%USERPROFILE%\.dsh\skills` (all projects) or `<project>\.dsh\skills` (one project).
 
+##### Second reviewer before a release
+
+Open Code Review (`ocr`, Apache-2.0) reviews a diff line by line against a built-in rule set. Install it once with `npm install -g @alibaba-group/open-code-review`, then run the delegation mode, which uses this session's model and needs no second API key:
+
+```
+powershell tools\open-review.ps1 -From main      # or -Commit <sha>, or no flags for the workspace
+```
+
+The helper prints the reviewable files and their rule groups; the `open-review` skill then has the agent read each diff, judge it against those rules, verify findings with a command, and report severity with evidence. A configured OCR provider (`ocr config provider`) additionally enables `ocr review --format json`, whose line comments can be merged as a second opinion. This is an optional extra pair of eyes, not a replacement for the owning tests.
+
 Keep the release a normal (not prerelease) release: `releases/latest/download/nightly.yml` only resolves through the newest normal release, and that URL is what installed builds poll. An installed copy of an older version then offers the update by itself.
 
 ### Windows 7 clients

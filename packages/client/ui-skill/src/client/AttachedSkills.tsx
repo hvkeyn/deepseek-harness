@@ -45,18 +45,20 @@ export function AttachedSkills({ t, load }: AttachedSkillsProps) {
   useEffect(() => {
     let active = true
     const read = async (): Promise<void> => {
+      // Advance the clock even when the read fails, so a stale chip cannot stay
+      // on screen forever because its source went quiet.
+      const at = Date.now()
+      setNow(at)
       try {
         const value = await load()
         if (!active) return
-        const at = Date.now()
-        setEntries(value.entries)
-        setNow(at)
+        setEntries((previous) => sameEntries(previous, value.entries) ? previous : value.entries)
         setRecent((previous) => {
-          const next = new Map(previous)
+          const next = new Map<string, number>()
           for (const entry of value.entries) {
-            if (previous.get(entry.name) === entry.seq) continue
+            const started = previous.get(entry.name)
             // A new invocation (first or repeated) starts its visible window.
-            next.set(entry.name, at)
+            next.set(entry.name, started === entry.seq ? (previous.get(entry.name) ?? at) : at)
           }
           return next
         })
@@ -109,4 +111,10 @@ export function AttachedSkills({ t, load }: AttachedSkillsProps) {
       ) : null}
     </div>
   )
+}
+
+/** @returns whether two applied-skill lists describe the same invocations. */
+function sameEntries(left: readonly AppliedSkill[], right: readonly AppliedSkill[]): boolean {
+  if (left.length !== right.length) return false
+  return left.every((entry, index) => entry.name === right[index]?.name && entry.seq === right[index]?.seq)
 }
