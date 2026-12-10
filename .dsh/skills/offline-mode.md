@@ -18,3 +18,7 @@ Use this when the network is down, the machine is isolated, or the model is reac
 9. **Report** the mode, the endpoint and model used per step, the checks that ran, and what stayed unverified.
 
 Background: the routing and context advice follows the hybrid-routing and agent-adaptability literature ([Switchboard](https://zenodo.org/records/20789935), [Contextual Engineering](https://zenodo.org/records/18005435)); the constrained-decoding numbers come from [NVIDIA's small-model Bash study](https://developer.nvidia.com/blog/improving-bash-generation-in-small-language-models-with-grammar-constrained-decoding/).
+
+## Skill mode
+
+Auto-attach is a preference, not a requirement: **Скиллы → Режим скиллов → По требованию** restores the original Harness behavior, where the model sees the list and loads one only when it needs it. Keep *All enabled at once* only when the machine has no catalog and the user wants every local checklist in the prompt.

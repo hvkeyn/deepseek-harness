@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Switch, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SkillAdminEntry } from './api.ts'
 import { SkillCatalogSection, type CatalogSnapshot } from './SkillCatalogSection.tsx'
 import css from './SkillsSettingsTab.module.css'
@@ -182,13 +182,18 @@ export function SkillsSettingsTab({
       {status === '' ? null : <p className={css.status} role="status">{status}</p>}
 
       <section className={css.card}>
-        <div className={css.auto}>
-          <div className={css.autoText}>
-            <span className={css.name}>{t('autoAttach')}</span>
-            <span className={css.summary}>{t('autoAttachDescription')}</span>
-          </div>
-          <Switch checked={autoAttach} label={t('autoAttach')} onChange={(next) => { void toggleAuto(next) }} />
-        </div>
+        <h3 className={css.formTitle}>{t('mode.title')}</h3>
+        <SegmentedControl
+          id="skill-mode"
+          label={t('mode.title')}
+          value={autoAttach ? 'auto' : 'onDemand'}
+          options={[
+            { value: 'onDemand', label: t('mode.onDemand') },
+            { value: 'auto', label: t('mode.auto') },
+          ]}
+          onChange={(next) => { void toggleAuto(next === 'auto') }}
+        />
+        <p className={css.summary}>{autoAttach ? t('mode.autoHint') : t('mode.onDemandHint')}</p>
       </section>
 
       <section className={css.card}>

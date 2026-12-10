@@ -45,10 +45,10 @@ describe('SkillsSettingsTab', () => {
     expect(importSkill).toHaveBeenCalledWith('C:/tmp/blender.md')
   })
 
-  it('turns automatic attachment on through the switch', async () => {
+  it('switches to attaching every enabled skill at once', async () => {
     const { setAutoAttach } = renderTab()
     await waitFor(() => { expect(screen.getByText('review')).toBeDefined() })
-    fireEvent.click(screen.getByRole('switch', { name: en.autoAttach }))
+    fireEvent.click(screen.getByRole('tab', { name: en['mode.auto'] }))
     await waitFor(() => { expect(setAutoAttach).toHaveBeenCalledWith(true) })
   })
 
