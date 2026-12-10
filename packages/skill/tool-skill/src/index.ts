@@ -246,7 +246,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         budget -= text.length
         injections.push(createUserMessage({
           content: [{ type: 'text', text }],
-          source: { kind: 'skill-invocation', name: skill.name, form: 'instructions' },
+          source: { kind: 'skill-invocation', name: skill.name, form: 'instructions', auto: true },
         }))
       }
       if (injections.length > 0) {

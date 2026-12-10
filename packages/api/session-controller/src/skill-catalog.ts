@@ -229,7 +229,7 @@ export class SessionSkillCatalog extends TypertRemoteService {
       const event = live.session.eventAt(SessionSeq(index))
       if (event?.type !== 'user/message') continue
       const source = event.data.source
-      if (source.kind !== 'skill-invocation') continue
+      if (source.kind !== 'skill-invocation' || source.auto === true) continue
       latest.set(source.name, index)
     }
     const entries = [...latest.entries()]

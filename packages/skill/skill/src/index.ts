@@ -151,6 +151,8 @@ export interface SkillInvocationSource {
   readonly name: string
   /** Injected skill bodies are instructions for the model to follow. */
   readonly form: 'instructions'
+  /** Present when the host attached the skill automatically instead of a user or model gesture. */
+  readonly auto?: true
 }
 
 declare module '@deepseek-ai/dsh-llm' {
