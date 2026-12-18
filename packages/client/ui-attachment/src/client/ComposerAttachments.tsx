@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type {
   ComposerAttachment, ComposerAttachmentsProps, ComposerImageAttachment,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
-  IconCloseFillRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Tooltip,
+  IconCloseFillRegular, IconEditOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { AttachmentRail } from '../AttachmentRail.tsx'
 import type { AttachmentRailItem } from '../AttachmentRail.tsx'
 import { DropOverlay } from '../DropOverlay.tsx'
 import { FileCard } from '../FileCard.tsx'
 import { ImageLightbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { attachmentRailLabels, dropOverlayLabels, fileCardLabels, lightboxLabels } from './labels.ts'
+import { annotatorLabels, attachmentRailLabels, dropOverlayLabels, fileCardLabels, lightboxLabels } from './labels.ts'
+import { ImageAnnotator } from './ImageAnnotator.tsx'
 import { installDocumentDropEvents } from './drop-events.ts'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './ComposerAttachments.module.css'
@@ -31,7 +33,7 @@ type ComposerAttachmentsInput = Pick<ComposerAttachmentsProps,
   | 'uploadFailureText' | 'dropLimits' | 't' | 'useDocumentPortal'>
 
 /** One rail item: the pending-file card, or the image thumbnail with its progress and removal. */
-function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove, onRetry, onOpenPreview }: {
+function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove, onRetry, onOpenPreview, onAnnotate }: {
   readonly attachment: ComposerAttachment
   readonly uploads: ComposerAttachmentsInput['uploads']
   readonly t: ComposerAttachmentsInput['t']
@@ -39,6 +41,7 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
   readonly onRemove: ComposerAttachmentsInput['onRemoveAttachment']
   readonly onRetry: ComposerAttachmentsInput['onRetryFile']
   readonly onOpenPreview: (attachment: ComposerImageAttachment) => void
+  readonly onAnnotate: (attachment: ComposerImageAttachment) => void
 }) {
   const remove = useCallback((): void => { onRemove(attachment.id) }, [attachment.id, onRemove])
   const retry = useCallback((): void => { onRetry(attachment.id) }, [attachment.id, onRetry])
@@ -119,6 +122,15 @@ function ComposerRailCard({ attachment, uploads, t, uploadFailureText, onRemove,
       )}
       <button
         type="button"
+        className={css.annotate}
+        title={t('image.annotate')}
+        aria-label={t('image.annotate')}
+        onClick={() => { onAnnotate(attachment) }}
+      >
+        <IconEditOutlineRegular size={12} />
+      </button>
+      <button
+        type="button"
         className={css.remove}
         aria-label={t('image.remove', { name })}
         onClick={() => { onRemove(attachment.id) }}
@@ -136,12 +148,17 @@ export function ComposerAttachments({
 }: ComposerAttachmentsInput & InjectFace<ComposerAttachmentsInjected>) {
   const Portal = useDocumentPortal()
   const [preview, setPreview] = useState<ComposerImageAttachment | null>(null)
+  const [annotating, setAnnotating] = useState<ComposerImageAttachment | null>(null)
   const [dragActive, setDragActive] = useState(false)
   const dragDepth = useRef(0)
   const closePreview = useCallback(() => { setPreview(null) }, [])
+  const closeAnnotator = useCallback(() => { setAnnotating(null) }, [])
   useEffect(() => {
     if (preview !== null && !attachments.some(attachment => attachment.id === preview.id)) setPreview(null)
   }, [attachments, preview])
+  useEffect(() => {
+    if (annotating !== null && !attachments.some(attachment => attachment.id === annotating.id)) setAnnotating(null)
+  }, [annotating, attachments])
 
   useEffect(() => {
     return installDocumentDropEvents(canAcceptDrop, onAddFiles, dragDepth, setDragActive, readFileDrag)
@@ -160,8 +177,9 @@ export function ComposerAttachments({
       onRemove={onRemoveAttachment}
       onRetry={onRetryFile}
       onOpenPreview={setPreview}
+      onAnnotate={setAnnotating}
     />
-  ), [onRemoveAttachment, onRetryFile, setPreview, t, uploadFailureText, uploads])
+  ), [onRemoveAttachment, onRetryFile, setPreview, setAnnotating, t, uploadFailureText, uploads])
 
   return (
     <>
@@ -181,6 +199,19 @@ export function ComposerAttachments({
           />
         </div>
       )}
+      {annotating !== null && createPortal((
+        <ImageAnnotator
+          src={annotating.previewUrl}
+          name={annotating.file.name || 'image.png'}
+          labels={annotatorLabels(t)}
+          onCancel={closeAnnotator}
+          onSave={(file) => {
+            onAddFiles([file])
+            onRemoveAttachment(annotating.id)
+            setAnnotating(null)
+          }}
+        />
+      ), document.body)}
       {preview !== null && (
         <ImageLightbox
           src={preview.previewUrl}

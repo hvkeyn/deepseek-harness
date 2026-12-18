@@ -153,7 +153,7 @@ Function InstallerPreflight
         Return
     ${EndIf}
     System::Call 'kernel32::DeleteFileW(w r3)'
-    System::Call 'kernel32::GetDiskFreeSpaceExW(w r2, *l .r0, p 0, p 0) i.r1'
+    System::Call 'kernel32::GetDiskFreeSpaceExW(w r2, *L .r0, p 0, p 0) i.r1'
     ${If} $1 == 0
         StrCpy $InstallerError "$(INSTALLER_PATH_WRITABLE)"
         Return
