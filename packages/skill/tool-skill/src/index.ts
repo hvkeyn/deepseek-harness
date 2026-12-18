@@ -7,6 +7,9 @@
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-exec-host-policy'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
@@ -30,6 +33,8 @@ export const name = 'tool-skill'
 export const inject = ['agents', 'tools', 'skills', 'workingDirectory']
 
 const DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH = 500
+/** Ceiling for one step's automatic skill instructions, in characters. */
+const AUTO_ATTACH_MAX_BYTES = 64_000
 /**
  * Durable provider and item records for one published session skill catalog. The catalog is a
  * `catalog`-form context, so it records the entries it published beside the
@@ -249,6 +254,41 @@ export function apply(ctx: Context, config: Config = {}): void {
       injections.push(createUserMessage({
         content: [{ type: 'text', text: renderSkillContent({ ...skill, ...located(skill.resourceBase, lookup) }) }],
         source,
+      }))
+    }
+    if (injections.length === 0) return decision
+    return { ...decision, messages: [...decision.messages, ...injections] }
+  })
+
+  // Automatic attachment: a documented offline preference in `~/.dsh/skills.json`
+  // puts the instructions of every enabled skill into the step, so a machine
+  // without the catalog still follows the local checklists. The mode is off by
+  // default; the Skills settings tab owns the switch. Injections are marked
+  // `auto` so the composer dock does not count them as user-applied skills.
+  ctx.on('agent/pre-step', async (
+    { agent, signal },
+    next,
+  ): Promise<PreStepDecision> => {
+    const decision = await next()
+    if (decision.kind === 'reject') return decision
+    if (!readAutoAttach()) return decision
+    const lookup = await lookupFor(agent, signal)
+    const already = attachedSkillNames(agent)
+    const snapshot = await ctx.skills.snapshot(lookup)
+    signal.throwIfAborted()
+    const injections: UserMessage[] = []
+    let budget = AUTO_ATTACH_MAX_BYTES
+    for (const skill of snapshot.skills.filter(isModelInvocable)) {
+      if (already.has(skill.name) || budget <= 0) continue
+      const definition = await ctx.skills.get(skill.name, lookup)
+      signal.throwIfAborted()
+      if (definition === undefined || !usable(lookup, definition)) continue
+      const text = renderSkillContent({ ...definition, ...located(definition.resourceBase, lookup) })
+      if (text.length > budget) continue
+      budget -= text.length
+      injections.push(createUserMessage({
+        content: [{ type: 'text', text }],
+        source: { kind: 'skill-invocation', name: skill.name, form: 'instructions', auto: true },
       }))
     }
     if (injections.length === 0) return decision
@@ -488,6 +528,40 @@ function invokedSkillNames(messages: readonly UserMessage[]): string[] {
         if (name !== undefined && !names.includes(name)) names.push(name)
       }
     }
+  }
+  return names
+}
+
+/**
+ * Read the automatic-attachment preference beside the user's skill root.
+ * @returns whether enabled skills should be attached to every step.
+ */
+function readAutoAttach(): boolean {
+  const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(home, 'skills.json'), 'utf8'))
+    return typeof parsed === 'object' && parsed !== null
+      && (parsed as { autoAttach?: unknown }).autoAttach === true
+  } catch {
+    // Attachment is a preference, not a precondition: an unreadable file leaves it off.
+    return false
+  }
+}
+
+/**
+ * Collect the skills this Session already carries in its history.
+ * @param agent - Session owner whose log is scanned.
+ * @returns names injected by a `/name` gesture, the `skill` tool, or an earlier attachment.
+ */
+function attachedSkillNames(agent: Agent): Set<string> {
+  const names = new Set<string>()
+  for (let index = agent.session.seq - 1; index >= 0; index -= 1) {
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
+    const event = agent.session.eventAt(SessionSeq(index))
+    if (event?.type !== 'user/message') continue
+    const source = event.data.source
+    if (source.kind !== 'skill-invocation') continue
+    names.add(source.name)
   }
   return names
 }

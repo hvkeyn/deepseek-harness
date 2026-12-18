@@ -65,6 +65,15 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/follow': 'reader-session-read', // the page follows a visible Session
   'session/projections': 'reader-session-read', // the page reads visible Session projections
   'skills/list': 'reader-session-read', // the page lists the skills of a visible Session
+  'skills/listAdmin': 'owner-only', // management sees withheld skills and paths
+  'skills/setAutoAttach': 'owner-only', // a host-wide preference
+  'skills/setEnabled': 'owner-only', // moves a skill file on the host disk
+  'skills/create': 'owner-only', // writes a skill file on the host disk
+  'skills/removeSkill': 'owner-only', // deletes a skill file on the host disk
+  'skills/activeSkills': 'reader-session-read', // the applied-skill chips of a visible Session
+  'skills/fetchCatalog': 'reader-global-read', // the published catalog is the same for every viewer
+  'skills/installSkill': 'owner-only', // writes a skill file on the host disk
+  'skills/importSkill': 'owner-only', // writes skill files on the host disk
   'session/events': 'reader-session-read', // the page reads the event history of a visible Session
   'session/observeEvent': 'reader-session-read', // the page follows one visible Session's events
   'session/observeProjections': 'reader-session-read', // the page follows visible Session projections
