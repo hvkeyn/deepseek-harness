@@ -66,6 +66,13 @@ interface SkillLookup extends SkillViewOptions {
   readonly switchable: boolean
 }
 
+/** The pre-step event fields the skill listeners read. */
+interface PreStepInput {
+  readonly agent: Agent
+  readonly messages: UserMessage[]
+  readonly signal: AbortSignal
+}
+
 /** Durable entry list mirroring the rendered catalog lines, for non-model consumers. */
 function catalogSourceEntries(
   skills: SkillSummary[],
@@ -217,17 +224,37 @@ export function apply(ctx: Context, config: Config = {}): void {
   })
   ctx.tools.register(skillTool)
 
+  /** Build the injected user message and rendered text for one applied skill. */
+  const skillInjection = (
+    definition: NonNullable<Awaited<ReturnType<typeof ctx.skills.get>>>,
+    lookup: SkillLookup,
+    name: string,
+    auto: boolean,
+  ): { message: UserMessage; text: string } => {
+    const source: SkillInvocationSource = auto
+      ? { kind: 'skill-invocation', name, form: 'instructions', auto: true }
+      : { kind: 'skill-invocation', name, form: 'instructions' }
+    const text = renderSkillContent({ ...definition, ...located(definition.resourceBase, lookup) })
+    return { message: createUserMessage({ content: [{ type: 'text', text }], source }), text }
+  }
+
+  /** Run one pre-step waterfall step that appends the injected messages it produced. */
+  const withInjections = (
+    produce: (input: PreStepInput) => Promise<UserMessage[]>,
+  ) => async (input: PreStepInput, next: () => Promise<PreStepDecision>): Promise<PreStepDecision> => {
+    const decision = await next()
+    if (decision.kind === 'reject') return decision
+    const injections = await produce(input)
+    if (injections.length === 0) return decision
+    return { ...decision, messages: [...decision.messages, ...injections] }
+  }
+
   // Only direct user messages can invoke a skill with a leading /name, including skills hidden from
   // the model. Register before the catalog listener so the returning waterfall appends the requested
   // instructions after the catalog. Leave unknown tokens untouched.
-  ctx.on('agent/pre-step', async (
-    { agent, messages, signal },
-    next,
-  ): Promise<PreStepDecision> => {
-    const decision = await next()
-    if (decision.kind === 'reject') return decision
+  ctx.on('agent/pre-step', withInjections(async ({ agent, messages, signal }) => {
     const names = invokedSkillNames(messages).filter(name => !excludedSkills.has(name))
-    if (names.length === 0) return decision
+    if (names.length === 0) return []
     signal.throwIfAborted()
     const lookup = await lookupFor(agent, signal)
     const injections: UserMessage[] = []
@@ -239,28 +266,18 @@ export function apply(ctx: Context, config: Config = {}): void {
       // on the loaded definition — the single lookup that produces what is
       // actually injected.
       if (skill === undefined || !isUserInvocable(skill) || !usable(lookup, skill)) continue
-      const source: SkillInvocationSource = { kind: 'skill-invocation', name, form: 'instructions' }
-      injections.push(createUserMessage({
-        content: [{ type: 'text', text: renderSkillContent({ ...skill, ...located(skill.resourceBase, lookup) }) }],
-        source,
-      }))
+      injections.push(skillInjection(skill, lookup, name, false).message)
     }
-    if (injections.length === 0) return decision
-    return { ...decision, messages: [...decision.messages, ...injections] }
-  })
+    return injections
+  }))
 
   // Automatic attachment: a documented offline preference in `~/.dsh/skills.json`
   // puts the instructions of every enabled skill into the step, so a machine
   // without the catalog still follows the local checklists. The mode is off by
   // default; the Skills settings tab owns the switch. Injections are marked
   // `auto` so the composer dock does not count them as user-applied skills.
-  ctx.on('agent/pre-step', async (
-    { agent, signal },
-    next,
-  ): Promise<PreStepDecision> => {
-    const decision = await next()
-    if (decision.kind === 'reject') return decision
-    if (!readAutoAttach()) return decision
+  ctx.on('agent/pre-step', withInjections(async ({ agent, signal }) => {
+    if (!readAutoAttach()) return []
     const lookup = await lookupFor(agent, signal)
     const already = await attachedSkillNames(agent)
     const snapshot = await ctx.skills.snapshot(lookup)
@@ -272,17 +289,13 @@ export function apply(ctx: Context, config: Config = {}): void {
       const definition = await ctx.skills.get(skill.name, lookup)
       signal.throwIfAborted()
       if (definition === undefined || !usable(lookup, definition)) continue
-      const text = renderSkillContent({ ...definition, ...located(definition.resourceBase, lookup) })
-      if (text.length > budget) continue
-      budget -= text.length
-      injections.push(createUserMessage({
-        content: [{ type: 'text', text }],
-        source: { kind: 'skill-invocation', name: skill.name, form: 'instructions', auto: true },
-      }))
+      const injection = skillInjection(definition, lookup, skill.name, true)
+      if (injection.text.length > budget) continue
+      budget -= injection.text.length
+      injections.push(injection.message)
     }
-    if (injections.length === 0) return decision
-    return { ...decision, messages: [...decision.messages, ...injections] }
-  })
+    return injections
+  }))
 
   // Register after the tool so reverse teardown removes guidance first. The listener shares the
   // tool's registration scope: every Agent under it receives the catalog, including one whose
