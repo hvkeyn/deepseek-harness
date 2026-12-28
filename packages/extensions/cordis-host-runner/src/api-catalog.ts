@@ -5049,7 +5049,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError for an unknown session or an invalid name.'],
       },
       {
-        signature: '@Remote async create(request: SkillCreateRequest, signal: AbortSignal): Promise<SkillMutationValue>',
+        signature: '@Remote // oxlint-disable-next-line typescript/require-await -- Remote methods stay async so validation failures are promise rejections. async create(request: SkillCreateRequest, signal: AbortSignal): Promise<SkillMutationValue>',
         description: 'Write a new user skill from Markdown into `<dshHome>/skills`.',
         parameters: [{ name: 'request', description: 'Session identity, kebab-case name, and Markdown body.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
         returns: 'the written path and the withheld names.',
@@ -5063,7 +5063,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError when the skill is unknown or lives outside the user root.'],
       },
       {
-        signature: '@Remote async activeSkills(request: SkillListRequest, signal: AbortSignal): Promise<{ entries: readonly { name: string, seq: number }[] }>',
+        signature: '@Remote async activeSkills(request: SkillListRequest, signal: AbortSignal): Promise<{ entries: readonly { name: string; seq: number }[] }>',
         description: 'List the skills this Session actually applied: names carried by a `skill-invocation` context, from a `/name` gesture or automatic attachment.',
         parameters: [{ name: 'request', description: 'Session whose log is read.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
         returns: 'applied skill names in first-use order.',
@@ -5083,7 +5083,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError for an invalid name, a missing catalog entry, a bad hash, or a failed download.'],
       },
       {
-        signature: '@Remote async importSkill(request: SkillImportRequest, signal: AbortSignal): Promise<SkillImportValue>',
+        signature: '@Remote // oxlint-disable-next-line typescript/require-await -- Remote methods stay async so validation failures are promise rejections. async importSkill(request: SkillImportRequest, signal: AbortSignal): Promise<SkillImportValue>',
         description: 'Import local skill files into `<dshHome>/skills`.\n\nA directory contributes every `.md` file directly inside it, a zip archive contributes every `.md` entry it holds at any depth, and a single file is imported on its own. A file without frontmatter receives one derived from its first `Use this …` line, because the provider ignores a skill without a name and a description.',
         parameters: [{ name: 'request', description: 'a file, directory, or zip path, with `~` expanded to the user profile.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
         returns: 'the written skills and the files left alone with their reasons.',

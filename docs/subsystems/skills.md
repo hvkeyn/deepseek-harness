@@ -312,7 +312,7 @@ Host service backing `ctx.remote.skills` without activating a cold Agent.
  * @returns the written path and the withheld names.
  * @throws RemoteError for an invalid name, an oversized body, or an existing file.
  */
-@Remote async create(request: SkillCreateRequest, signal: AbortSignal): Promise<SkillMutationValue>
+@Remote // oxlint-disable-next-line typescript/require-await -- Remote methods stay async so validation failures are promise rejections. async create(request: SkillCreateRequest, signal: AbortSignal): Promise<SkillMutationValue>
 
 /**
  * Delete one user skill file. Only files under `<dshHome>/skills` are removed;
@@ -331,7 +331,7 @@ Host service backing `ctx.remote.skills` without activating a cold Agent.
  * @param signal - caller lifetime carried by the Remote transport.
  * @returns applied skill names in first-use order.
  */
-@Remote async activeSkills(request: SkillListRequest, signal: AbortSignal): Promise<{ entries: readonly { name: string, seq: number }[] }>
+@Remote async activeSkills(request: SkillListRequest, signal: AbortSignal): Promise<{ entries: readonly { name: string; seq: number }[] }>
 
 /**
  * Read the published skill catalog and hash the locally installed files, so a
@@ -365,7 +365,7 @@ Host service backing `ctx.remote.skills` without activating a cold Agent.
  * @returns the written skills and the files left alone with their reasons.
  * @throws RemoteError for an empty, unreadable, or broken archive path.
  */
-@Remote async importSkill(request: SkillImportRequest, signal: AbortSignal): Promise<SkillImportValue>
+@Remote // oxlint-disable-next-line typescript/require-await -- Remote methods stay async so validation failures are promise rejections. async importSkill(request: SkillImportRequest, signal: AbortSignal): Promise<SkillImportValue>
 ```
 
 Source: [`packages/api/session-controller/src/skill-catalog.ts`](../../packages/api/session-controller/src/skill-catalog.ts)

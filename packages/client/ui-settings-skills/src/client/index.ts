@@ -23,7 +23,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export const NS = 'settings.skills'
 
 /** Services required by the Settings registration and the generated Remote face. */
-export const inject = ['slots', 'locale', 'remote', 'remote.skills']
+export const inject = ['slots', 'locale', 'remote', 'remote:skills']
 
 /** Unwrap one Remote result, turning a failure into a thrown error for the tab. */
 async function unwrap<T>(

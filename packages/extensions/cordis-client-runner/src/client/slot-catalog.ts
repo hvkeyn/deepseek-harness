@@ -6908,7 +6908,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-ui-plugin-manager PluginsPanelIcon',
       'client-ui-schedule TaskManagerIcon',
-      'client-ui-settings-skills SkillsPanelIcon',
+      'client-ui-settings-skills SkillsPanelIcon id \'skills\'',
       'experimental-client-ui-forge ReviewNavIcon',
       'client-ui-im-connector BotsIcon',
     ],
