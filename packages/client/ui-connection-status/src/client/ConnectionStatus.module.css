@@ -5,7 +5,8 @@
   align-items: center;
   gap: 6px;
   padding: 2px 8px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  corner-shape: round;
   border-radius: 999px;
   font-size: 11px;
   line-height: 16px;
@@ -17,20 +18,21 @@
 .dot {
   width: 6px;
   height: 6px;
+  corner-shape: round;
   border-radius: 50%;
   background: var(--dsw-alias-label-tertiary);
 }
 
 .chip[data-mode='online'] .dot {
-  background: #2f9e44;
+  background: var(--dsw-alias-state-success-primary);
 }
 
 .chip[data-mode='slow'] .dot {
-  background: #e8a33d;
+  background: var(--dsw-alias-state-warn-primary);
 }
 
 .chip[data-mode='offline'] .dot {
-  background: #d64545;
+  background: var(--dsw-alias-state-error-primary);
 }
 
 .chip[data-mode='offline'] {
