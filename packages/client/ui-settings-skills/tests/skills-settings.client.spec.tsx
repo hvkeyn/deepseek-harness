@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SkillsSettingsTab, type SkillsSettingsTabInjected, type SkillsSettingsTabProps } from '../src/client/SkillsSettingsTab.tsx'
 import { en } from '../src/client/locales.ts'
 
-const t = (key: keyof typeof en): string => en[key]
+const t: SkillsSettingsTabInjected['t'] = key => (en as Record<string, string>)[key] ?? key
 
 afterEach(cleanup)
 
@@ -23,8 +23,10 @@ function renderTab(overrides: Partial<SkillsSettingsTabInjected> = {}) {
   const create = vi.fn(async () => {})
   const remove = vi.fn(async () => {})
   const importSkill = vi.fn(async () => ({ imported: ['blender'], skipped: [] }))
-  const props = { t, list, setAutoAttach, setEnabled, create, remove, importSkill, loadCatalog, install, ...overrides }
-  render(<SkillsSettingsTab {...props as unknown as SkillsSettingsTabProps} />)
+  const props: SkillsSettingsTabProps = {
+    t, list, setAutoAttach, setEnabled, create, remove, importSkill, loadCatalog, install, ...overrides,
+  }
+  render(<SkillsSettingsTab {...props} />)
   return { list, setAutoAttach, setEnabled, create, remove, importSkill }
 }
 

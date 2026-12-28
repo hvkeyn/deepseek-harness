@@ -25,7 +25,7 @@ export interface CatalogSnapshot {
   /** Published skills. */
   readonly skills: readonly CatalogSkill[]
   /** Installed names with their file hash. */
-  readonly installed: readonly { readonly name: string, readonly sha256: string }[]
+  readonly installed: readonly { readonly name: string; readonly sha256: string }[]
 }
 
 /** Catalog section actions and copy. */
@@ -47,8 +47,8 @@ export interface SkillCatalogSectionProps {
  */
 export function SkillCatalogSection({ loadCatalog, install, onInstalled, t }: SkillCatalogSectionProps) {
   const [catalog, setCatalog] = useState<CatalogSnapshot | undefined>(undefined)
-  const [busy, setBusy] = useState<'load' | string | undefined>(undefined)
-  const [queue, setQueue] = useState<{ done: number, total: number } | undefined>(undefined)
+  const [busy, setBusy] = useState<string | undefined>(undefined)
+  const [queue, setQueue] = useState<{ done: number; total: number } | undefined>(undefined)
   const [failure, setFailure] = useState('')
   const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
@@ -127,30 +127,87 @@ export function SkillCatalogSection({ loadCatalog, install, onInstalled, t }: Sk
   const installedCount = catalog?.installed.length ?? 0
   const total = catalog?.skills.length ?? 0
 
+  let countsText = t('catalog.loading')
+  if (catalog !== undefined) {
+    const base = t('catalog.counts').replace('{installed}', String(installedCount)).replace('{total}', String(total))
+    countsText = outdated.length === 0
+      ? base
+      : `${base} · ${t('catalog.updates').replace('{count}', String(outdated.length))}`
+  }
+  let updateAllText = t('catalog.updateAll')
+  if (queue !== undefined) {
+    updateAllText = t('catalog.updatingAll').replace('{done}', String(queue.done)).replace('{total}', String(queue.total))
+  }
+  const reloadText = busy === 'load' ? t('catalog.loading') : t('catalog.reload')
+
+  const body = (() => {
+    if (catalog === undefined) return <p className={css.hint}>{t('catalog.hint')}</p>
+    if (total === 0) return <p className={css.hint}>{t('catalog.empty')}</p>
+    return (
+      <>
+        <input className={css.search} value={query} placeholder={t('catalog.search')} aria-label={t('catalog.search')}
+          onChange={(event) => { setQuery(event.target.value) }} />
+        {rows.length === 0 ? <p className={css.hint}>{t('catalog.noMatch')}</p> : (
+          <ul className={css.list}>
+            {rows.map((skill) => {
+              const state = stateOf(skill)
+              const installing = busy === skill.name
+              let stateClass = css.stateNew
+              let stateLabel = t('catalog.notInstalled')
+              let buttonClass = css.action
+              let buttonLabel = t('catalog.install')
+              if (state === 'update') {
+                stateClass = css.stateUpdate
+                stateLabel = t('catalog.updateAvailable')
+                buttonLabel = t('catalog.update')
+              } else if (state === 'current') {
+                stateClass = css.stateCurrent
+                stateLabel = t('catalog.installed')
+                buttonClass = css.installed
+                buttonLabel = t('catalog.installed')
+              }
+              if (installing) buttonLabel = t('catalog.loading')
+              return (
+                <li key={skill.name} className={css.card}>
+                  <div className={css.text}>
+                    <div className={css.line}>
+                      <span className={css.name}>{skill.name}</span>
+                      {skill.version === '' ? null : <span className={css.version}>{skill.version}</span>}
+                      {skill.bytes === undefined ? null : <span className={css.size}>{`${String(Math.max(1, Math.round(skill.bytes / 1024)))} KB`}</span>}
+                    </div>
+                    <span className={css.description}>{skill.description}</span>
+                    <span className={stateClass}>{stateLabel}</span>
+                  </div>
+                  <button type="button"
+                    className={buttonClass}
+                    disabled={busy !== undefined || state === 'current'}
+                    onClick={() => { void installOne(skill.name) }}>
+                    {buttonLabel}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </>
+    )
+  })()
+
   return (
     <section className={css.section} aria-label={t('catalog.title')}>
       <div className={css.header}>
         <div className={css.heading}>
           <h3 className={css.title}>{t('catalog.title')}</h3>
-          {catalog === undefined
-            ? <span className={css.counts}>{t('catalog.loading')}</span>
-            : (
-              <span className={css.counts}>
-                {t('catalog.counts').replace('{installed}', String(installedCount)).replace('{total}', String(total))}
-                {outdated.length === 0 ? '' : ` · ${t('catalog.updates').replace('{count}', String(outdated.length))}`}
-              </span>
-            )}
+          <span className={css.counts}>{countsText}</span>
         </div>
         <div className={css.actions}>
           {outdated.length === 0 ? null : (
             <button type="button" className={css.primary} disabled={busy !== undefined} onClick={() => { void updateAll() }}>
-              {queue === undefined
-                ? t('catalog.updateAll')
-                : t('catalog.updatingAll').replace('{done}', String(queue.done)).replace('{total}', String(queue.total))}
+              {updateAllText}
             </button>
           )}
           <button type="button" className={css.action} disabled={busy !== undefined} onClick={() => { void refresh() }}>
-            {busy === 'load' ? t('catalog.loading') : t('catalog.reload')}
+            {reloadText}
           </button>
         </div>
       </div>
@@ -168,49 +225,7 @@ export function SkillCatalogSection({ loadCatalog, install, onInstalled, t }: Sk
       {failure === '' ? null : <p className={css.error} role="alert">{failure}</p>}
       {notice === '' ? null : <p className={css.notice} role="status">{notice}</p>}
 
-      {catalog === undefined
-        ? <p className={css.hint}>{t('catalog.hint')}</p>
-        : total === 0
-          ? <p className={css.hint}>{t('catalog.empty')}</p>
-          : (
-            <>
-              <input className={css.search} value={query} placeholder={t('catalog.search')} aria-label={t('catalog.search')}
-                onChange={(event) => { setQuery(event.target.value) }} />
-              {rows.length === 0
-                ? <p className={css.hint}>{t('catalog.noMatch')}</p>
-                : (
-                  <ul className={css.list}>
-                    {rows.map((skill) => {
-                      const state = stateOf(skill)
-                      const installing = busy === skill.name
-                      return (
-                        <li key={skill.name} className={css.card}>
-                          <div className={css.text}>
-                            <div className={css.line}>
-                              <span className={css.name}>{skill.name}</span>
-                              {skill.version === '' ? null : <span className={css.version}>{skill.version}</span>}
-                              {skill.bytes === undefined ? null : <span className={css.size}>{`${String(Math.max(1, Math.round(skill.bytes / 1024)))} KB`}</span>}
-                            </div>
-                            <span className={css.description}>{skill.description}</span>
-                            <span className={state === 'update' ? css.stateUpdate : state === 'current' ? css.stateCurrent : css.stateNew}>
-                              {state === 'update' ? t('catalog.updateAvailable') : state === 'current' ? t('catalog.installed') : t('catalog.notInstalled')}
-                            </span>
-                          </div>
-                          <button type="button"
-                            className={state === 'current' ? css.installed : css.action}
-                            disabled={busy !== undefined || state === 'current'}
-                            onClick={() => { void installOne(skill.name) }}>
-                            {installing
-                              ? t('catalog.loading')
-                              : state === 'update' ? t('catalog.update') : state === 'current' ? t('catalog.installed') : t('catalog.install')}
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-            </>
-          )}
+      {body}
     </section>
   )
 }

@@ -4,7 +4,7 @@ Use this when a program, an APK or DEX, a native library, a firmware image, or a
 
 ## Before the sample
 
-1. Authorization and provenance. Analyze only software you own or are allowed to inspect. Record the SHA-256, the size, the source, the date, and who asked. Work on a copy. A sample from a victim is evidence: do not clean it, rename it, or run it in place.
+1. Authorization and origin records. Analyze only software you own or are allowed to inspect. Record the SHA-256, the size, the source, the date, and who asked. Work on a copy. A sample from a victim is evidence: do not clean it, rename it, or run it in place.
 2. Isolation. Static analysis first. A suspected malware sample is not run on this daily phone. Dynamic work uses a disposable device, a second profile, an emulator, or a PC that can be wiped. If no isolation is available, stop at static analysis and say so. Never contact a live command server, log in, pay, or replay a request. Capture traffic with capture_dump and read it with read_dump; do not send a payload to a remote host.
 3. Evidence. Hash every file you touch (SHA-256 at minimum; MD5, SHA-1, and imphash when a corpus uses them). Note the file type, architecture, bitness, sections, entropy, imports, exports, signatures, manifest, and the exact tool command. Keep the sample outside the project in a quarantine folder; put only hashes, notes, and extracted facts in the project. Do not upload the sample to a reader, a scanner, a paste host, or a model.
 4. No fabrication. A function exists only where an address, a disassembly, or a cross-reference supports it. A key is recovered only when a test vector decrypts. A backdoor is proven only by a trigger and an action path, not by one suspicious string. Say "proven", "inferred", or "unresolved" for each claim. Do not name a malware family from a single string.
@@ -61,7 +61,7 @@ A hidden branch is proven when the trigger is reached in a controlled copy and t
 - Every claim gets an evidence line: address or offset, function, tool, and the bytes or output that support it. A table with Claim, Evidence, and Confidence is enough.
 - A crypto recovery gets a test vector: input, key, IV, expected output, and the command that produced it. A protocol gets at least one captured message and a decoded reply.
 - A backdoor gets a trigger and an action path, plus what would happen on a clean device. A packer gets a signature or an unpacking trace.
-- Report the sample hash and provenance, the protection, the entry points, the call graph, the algorithms, the triggers, the indicators, the capabilities, the confidence, the commands that were not run, and the containment or removal advice.
+- Report the sample hash and origin record, the protection, the entry points, the call graph, the algorithms, the triggers, the indicators, the capabilities, the confidence, the commands that were not run, and the containment or removal advice.
 - Keep the sample out of the project and out of the chat. Do not paste a key, a cookie, a password, or a private payload; name the field and its location instead.
 
 ## On this phone

@@ -1,6 +1,6 @@
 /** Skills management tab: list local skills, import files, add, toggle, and remove. */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Switch, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SkillAdminEntry } from './api.ts'
 import { SkillCatalogSection, type CatalogSnapshot } from './SkillCatalogSection.tsx'
@@ -27,7 +27,7 @@ export interface SkillsSettingsTabInjected {
   /** Bound translator for this tab's copy. */
   readonly t: (key: string) => string
   /** Read the catalog, including skills withheld from the model. */
-  readonly list: () => Promise<{ skills: readonly SkillAdminEntry[], autoAttach: boolean }>
+  readonly list: () => Promise<{ skills: readonly SkillAdminEntry[]; autoAttach: boolean }>
   /** Turn automatic attachment of enabled skills on or off. */
   readonly setAutoAttach: (enabled: boolean) => Promise<void>
   /** Withhold or restore one skill without deleting its file. */
@@ -50,6 +50,31 @@ export type SkillsSettingsTabProps = SkillsSettingsTabInjected
 /** Name accepted by the local skill contract. */
 const NAME = /^[a-z][a-z0-9-]{1,39}$/u
 
+/** One skill row with stable handlers for the row's own controls. */
+function SkillRow({ skill, t, onToggle, onRemove }: {
+  readonly skill: SkillAdminEntry
+  readonly t: (key: string) => string
+  readonly onToggle: (entry: SkillAdminEntry, enabled: boolean) => Promise<void>
+  readonly onRemove: (entry: SkillAdminEntry) => Promise<void>
+}) {
+  const toggle = useCallback((next: boolean): void => { void onToggle(skill, next) }, [onToggle, skill])
+  const remove = useCallback((): void => { void onRemove(skill) }, [onRemove, skill])
+  return (
+    <li className={css.row}>
+      <span className={skill.enabled ? css.dotOn : css.dotOff} aria-hidden="true" />
+      <div className={css.rowText}>
+        <span className={css.name}>{skill.name}</span>
+        <span className={css.summary}>{skill.description}</span>
+        {skill.path === undefined ? null : <span className={css.path}>{skill.path}</span>}
+      </div>
+      <Switch checked={skill.enabled} label={t('enabled')} onChange={toggle} />
+      <button type="button" className={css.remove} title={t('removeTitle')} onClick={remove}>
+        {t('remove')}
+      </button>
+    </li>
+  )
+}
+
 /**
  * Render the skills tab.
  * @param props - composed slot props and the Remote-backed actions.
@@ -69,7 +94,7 @@ export function SkillsSettingsTab({
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
 
-  const refresh = async (): Promise<void> => {
+  const refresh = useCallback(async (): Promise<void> => {
     try {
       const value = await list()
       setSkills(value.skills)
@@ -77,7 +102,8 @@ export function SkillsSettingsTab({
     } catch (failure: unknown) {
       setError(failure instanceof Error ? failure.message : String(failure))
     }
-  }
+  }, [list])
+
   // Loading the catalog is the tab's one effect; toggles and adds refresh on demand.
   useEffect(() => {
     let active = true
@@ -89,7 +115,7 @@ export function SkillsSettingsTab({
     return () => { active = false }
   }, [list])
 
-  const toggleAuto = async (enabled: boolean): Promise<void> => {
+  const toggleAuto = useCallback(async (enabled: boolean): Promise<void> => {
     setError('')
     const previous = autoAttach
     setAutoAttachState(enabled)
@@ -99,9 +125,11 @@ export function SkillsSettingsTab({
       setAutoAttachState(previous)
       setError(failure instanceof Error ? failure.message : t('toggleFailed'))
     }
-  }
+  }, [autoAttach, setAutoAttach, t])
 
-  const toggle = async (entry: SkillAdminEntry, enabled: boolean): Promise<void> => {
+  const handleModeChange = useCallback((next: string): void => { void toggleAuto(next === 'auto') }, [toggleAuto])
+
+  const toggle = useCallback(async (entry: SkillAdminEntry, enabled: boolean): Promise<void> => {
     setError('')
     setStatus('')
     try {
@@ -111,7 +139,7 @@ export function SkillsSettingsTab({
     } catch (failure: unknown) {
       setError(failure instanceof Error ? failure.message : t('toggleFailed'))
     }
-  }
+  }, [refresh, setEnabled, t])
 
   const submitImport = async (): Promise<void> => {
     setError('')
@@ -153,7 +181,7 @@ export function SkillsSettingsTab({
     }
   }
 
-  const drop = async (entry: SkillAdminEntry): Promise<void> => {
+  const drop = useCallback(async (entry: SkillAdminEntry): Promise<void> => {
     setError('')
     setStatus('')
     try {
@@ -163,7 +191,9 @@ export function SkillsSettingsTab({
     } catch (failure: unknown) {
       setError(failure instanceof Error ? failure.message : t('removeFailed'))
     }
-  }
+  }, [refresh, remove, t])
+
+  const handleInstalled = useCallback((): void => { void refresh() }, [refresh])
 
   const enabled = skills?.filter(skill => skill.enabled).length ?? 0
 
@@ -192,35 +222,22 @@ export function SkillsSettingsTab({
             { value: 'onDemand', label: t('mode.onDemand') },
             { value: 'auto', label: t('mode.auto') },
           ]}
-          onChange={(next) => { void toggleAuto(next === 'auto') }}
+          onChange={handleModeChange}
         />
         <p className={css.summary}>{autoAttach ? t('mode.autoHint') : t('mode.onDemandHint')}</p>
       </section>
 
       <section className={css.card}>
         <h3 className={css.formTitle}>{t('connected.title')}</h3>
-        {skills === undefined
-          ? <p className={css.empty}>{t('adding')}</p>
-          : skills.length === 0
-            ? <p className={css.empty}>{t('noSkills')}</p>
-            : (
-              <ul className={css.list}>
-                {skills.map(skill => (
-                  <li key={skill.name} className={css.row}>
-                    <span className={skill.enabled ? css.dotOn : css.dotOff} aria-hidden="true" />
-                    <div className={css.rowText}>
-                      <span className={css.name}>{skill.name}</span>
-                      <span className={css.summary}>{skill.description}</span>
-                      {skill.path === undefined ? null : <span className={css.path}>{skill.path}</span>}
-                    </div>
-                    <Switch checked={skill.enabled} label={t('enabled')} onChange={(next) => { void toggle(skill, next) }} />
-                    <button type="button" className={css.remove} title={t('removeTitle')} onClick={() => { void drop(skill) }}>
-                      {t('remove')}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+        {(() => {
+          if (skills === undefined) return <p className={css.empty}>{t('adding')}</p>
+          if (skills.length === 0) return <p className={css.empty}>{t('noSkills')}</p>
+          return (
+            <ul className={css.list}>
+              {skills.map(skill => <SkillRow key={skill.name} skill={skill} t={t} onToggle={toggle} onRemove={drop} />)}
+            </ul>
+          )
+        })()}
       </section>
 
       <section className={css.card}>
@@ -233,27 +250,30 @@ export function SkillsSettingsTab({
             {importing ? t('import.working') : t('import.action')}
           </button>
         </div>
-        {imported === undefined ? null : (
-          <div className={css.report}>
-            {imported.imported.length === 0
-              ? <p className={css.empty}>{t('import.none')}</p>
-              : (
-                <ul className={css.chips}>
-                  {imported.imported.map(skillName => <li key={skillName} className={css.chip}>{skillName}</li>)}
+        {(() => {
+          if (imported === undefined) return null
+          return (
+            <div className={css.report}>
+              {imported.imported.length === 0
+                ? <p className={css.empty}>{t('import.none')}</p>
+                : (
+                  <ul className={css.chips}>
+                    {imported.imported.map(skillName => <li key={skillName} className={css.chip}>{skillName}</li>)}
+                  </ul>
+                )}
+              {imported.skipped.length === 0 ? null : (
+                <ul className={css.skipped}>
+                  {imported.skipped.map(entry => (
+                    <li key={entry.file} className={css.skippedRow}>
+                      <span className={css.path}>{entry.file}</span>
+                      <span className={css.summary}>{entry.reason}</span>
+                    </li>
+                  ))}
                 </ul>
               )}
-            {imported.skipped.length === 0 ? null : (
-              <ul className={css.skipped}>
-                {imported.skipped.map(entry => (
-                  <li key={entry.file} className={css.skippedRow}>
-                    <span className={css.path}>{entry.file}</span>
-                    <span className={css.summary}>{entry.reason}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+            </div>
+          )
+        })()}
       </section>
 
       <form className={css.card} onSubmit={(event) => { event.preventDefault(); void submit() }}>
@@ -269,7 +289,7 @@ export function SkillsSettingsTab({
           rows={5} onChange={(event) => { setContent(event.target.value) }} />
       </form>
 
-      <SkillCatalogSection loadCatalog={loadCatalog} install={install} onInstalled={() => { void refresh() }} t={t} />
+      <SkillCatalogSection loadCatalog={loadCatalog} install={install} onInstalled={handleInstalled} t={t} />
     </section>
   )
 }

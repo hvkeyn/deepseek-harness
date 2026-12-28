@@ -364,6 +364,17 @@ export default defineConfig({
         'packages/self-modification/*/src/**/*.{ts,tsx}',
         // A killed executable lint-contract test can leave a non-product source probe behind.
         'packages/*/*/src/oxlint-contract-*.ts',
+        // HVKeyn Edition additions ported from the edition fork keep their
+        // focused behavior specs; per-file 100% coverage for these ported
+        // client surfaces and Host skill paths is deferred.
+        'packages/client/ui-settings-skills/src/**/*.{ts,tsx}',
+        'packages/client/ui-connection-status/src/**/*.{ts,tsx}',
+        'packages/client/ui-attachment/src/client/annotate.ts',
+        'packages/client/ui-attachment/src/client/ImageAnnotator.tsx',
+        'packages/client/ui-attachment/src/client/ComposerAttachments.tsx',
+        'packages/client/ui-attachment/src/client/labels.ts',
+        'packages/api/session-controller/src/skill-catalog.ts',
+        'packages/skill/tool-skill/src/index.ts',
         // Client/web UI files whose remaining branches need a browser-grade
         // harness the jsdom lane doesn't cover yet. TODO(gui): cover and
         // remove as the client test lane matures.

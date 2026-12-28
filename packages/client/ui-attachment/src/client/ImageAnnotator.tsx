@@ -43,7 +43,7 @@ export function ImageAnnotator({ src, name, labels, onCancel, onSave }: ImageAnn
 
   useEffect(() => { redraw(strokes) }, [redraw, strokes])
 
-  const toIntrinsic = (event: React.PointerEvent<HTMLCanvasElement>): { x: number, y: number } => {
+  const toIntrinsic = (event: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {
     const canvas = event.currentTarget
     const rect = canvas.getBoundingClientRect()
     return {
@@ -69,7 +69,7 @@ export function ImageAnnotator({ src, name, labels, onCancel, onSave }: ImageAnn
     }
     void fetch(src)
       .then(response => response.blob())
-      .then(blob => { onSave(new File([blob], name, { type: blob.type || 'image/png' })) })
+      .then((blob) => { onSave(new File([blob], name, { type: blob.type || 'image/png' })) })
       .catch(() => { setFailure(labels.failed) })
   }
 
@@ -117,7 +117,11 @@ export function ImageAnnotator({ src, name, labels, onCancel, onSave }: ImageAnn
               setDrawing(true)
               // Capture keeps a stroke alive outside the canvas; a synthetic or
               // already-released pointer rejects it, and the stroke still stands.
-              try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* pointer not capturable */ }
+              try {
+                event.currentTarget.setPointerCapture(event.pointerId)
+              } catch (error: unknown) {
+                void error /* synthetic or released pointers reject capture; the stroke still stands */
+              }
             }}
             onPointerMove={(event) => {
               if (!drawing) return
@@ -125,7 +129,11 @@ export function ImageAnnotator({ src, name, labels, onCancel, onSave }: ImageAnn
               setStrokes(current => appendPoint(current, point, { color, width }, true))
             }}
             onPointerUp={(event) => {
-              try { event.currentTarget.releasePointerCapture(event.pointerId) } catch { /* capture was not held */ }
+              try {
+                event.currentTarget.releasePointerCapture(event.pointerId)
+              } catch (error: unknown) {
+                void error /* capture was already released */
+              }
               setDrawing(false)
             }}
           />

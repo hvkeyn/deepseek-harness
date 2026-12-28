@@ -262,7 +262,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (decision.kind === 'reject') return decision
     if (!readAutoAttach()) return decision
     const lookup = await lookupFor(agent, signal)
-    const already = attachedSkillNames(agent)
+    const already = await attachedSkillNames(agent)
     const snapshot = await ctx.skills.snapshot(lookup)
     signal.throwIfAborted()
     const injections: UserMessage[] = []
@@ -535,12 +535,11 @@ function readAutoAttach(): boolean {
  * @param agent - Session owner whose log is scanned.
  * @returns names injected by a `/name` gesture, the `skill` tool, or an earlier attachment.
  */
-function attachedSkillNames(agent: Agent): Set<string> {
+async function attachedSkillNames(agent: Agent): Promise<Set<string>> {
   const names = new Set<string>()
-  for (let index = agent.session.seq - 1; index >= 0; index -= 1) {
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    const event = agent.session.eventAt(SessionSeq(index))
-    if (event?.type !== 'user/message') continue
+  const events = await agent.session.readEvents()
+  for (const event of events) {
+    if (event.type !== 'user/message') continue
     const source = event.data.source
     if (source.kind !== 'skill-invocation') continue
     names.add(source.name)

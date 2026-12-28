@@ -153,6 +153,12 @@ export function ComposerAttachments({
   const dragDepth = useRef(0)
   const closePreview = useCallback(() => { setPreview(null) }, [])
   const closeAnnotator = useCallback(() => { setAnnotating(null) }, [])
+  const saveAnnotated = useCallback((file: File): void => {
+    if (annotating === null) return
+    onAddFiles([file])
+    onRemoveAttachment(annotating.id)
+    setAnnotating(null)
+  }, [annotating, onAddFiles, onRemoveAttachment])
   useEffect(() => {
     if (preview !== null && !attachments.some(attachment => attachment.id === preview.id)) setPreview(null)
   }, [attachments, preview])
@@ -205,11 +211,7 @@ export function ComposerAttachments({
           name={annotating.file.name || 'image.png'}
           labels={annotatorLabels(t)}
           onCancel={closeAnnotator}
-          onSave={(file) => {
-            onAddFiles([file])
-            onRemoveAttachment(annotating.id)
-            setAnnotating(null)
-          }}
+          onSave={saveAnnotated}
         />
       ), document.body)}
       {preview !== null && (

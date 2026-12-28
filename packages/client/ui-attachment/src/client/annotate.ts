@@ -7,7 +7,7 @@ export interface PenStroke {
   /** Line width in intrinsic pixels. */
   readonly width: number
   /** Points in draw order, at least one. */
-  readonly points: readonly { readonly x: number, readonly y: number }[]
+  readonly points: readonly { readonly x: number; readonly y: number }[]
 }
 
 /** Ink choices offered by the toolbar. */
@@ -26,12 +26,13 @@ export const PEN_WIDTHS = [4, 8, 16] as const
  */
 export function appendPoint(
   strokes: readonly PenStroke[],
-  point: { readonly x: number, readonly y: number },
-  pen: { readonly color: string, readonly width: number },
+  point: { readonly x: number; readonly y: number },
+  pen: { readonly color: string; readonly width: number },
   open: boolean,
 ): PenStroke[] {
   if (!open || strokes.length === 0) return [...strokes, { ...pen, points: [point] }]
-  const last = strokes[strokes.length - 1]!
+  const last = strokes[strokes.length - 1]
+  if (last === undefined) return [...strokes, { ...pen, points: [point] }]
   return [...strokes.slice(0, -1), { ...last, points: [...last.points, point] }]
 }
 
@@ -61,9 +62,10 @@ export function drawStrokes(
     context.lineWidth = stroke.width
     context.beginPath()
     const [first, ...rest] = stroke.points
-    context.moveTo(first!.x, first!.y)
+    if (first === undefined) continue
+    context.moveTo(first.x, first.y)
     for (const point of rest) context.lineTo(point.x, point.y)
-    if (rest.length === 0) context.lineTo(first!.x + 0.01, first!.y)
+    if (rest.length === 0) context.lineTo(first.x + 0.01, first.y)
     context.stroke()
   }
 }

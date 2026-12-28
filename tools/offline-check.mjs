@@ -60,8 +60,9 @@ for (const endpoint of CONFIGURED) {
     let names = []
     try {
       names = (JSON.parse(result.body).data ?? []).map(model => model.id)
-    } catch {
+    } catch (error) {
       // A server that answers without JSON is still reachable.
+      void error
     }
     models.push({ name: endpoint.name, base: endpoint.base, models: names, ms: result.ms })
   }
@@ -73,15 +74,18 @@ for (const endpoint of LOCAL_ENDPOINTS) {
   let names = []
   try {
     names = endpoint.models(JSON.parse(result.body))
-  } catch {
+  } catch (error) {
     // See above: reachable without a model list.
+    void error
   }
   models.push({ name: endpoint.name, base: endpoint.base, models: names, ms: result.ms })
 }
 
 const online = internet.some(entry => entry.reachable)
 const hasModel = models.length > 0
-const mode = hasModel ? (online ? 'remote-model' : 'model-only') : (online ? 'internet-only' : 'offline')
+let mode = 'offline'
+if (hasModel) mode = online ? 'remote-model' : 'model-only'
+else if (online) mode = 'internet-only'
 
 console.log(`mode: ${mode}`)
 for (const entry of internet) {

@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-connection-status",
-  "description": "Session header indicator for the network mode: online, slow, or offline",
+  "description": "Session header indicator for internet connectivity: online, slow, or offline",
   "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
@@ -23,6 +23,7 @@
       "default": "./lib/client.js"
     },
     "./src/*": "./src/*",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "dsh": {
@@ -56,8 +57,12 @@
     "react-dom": "^19.3.1"
   },
   "files": [
+    "locale/*.json",
     "lib/index.js",
     "lib/client.js",
-    "lib/types/**/*.d.ts"
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "lib/**/*.js.map",
+    "src"
   ]
 }

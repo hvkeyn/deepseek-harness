@@ -472,7 +472,7 @@ Alphabetical. `Origin`: **starter** = written by `StarterSkills`; **builtin** = 
 
 **Tools:** `install_android_sdk`, `install_jdk`, `install_module`, `install_program`, `shizuku_exec`, `install_apk`, `open_file`, `capture_dump`, `read_dump`, `net_audit`, `remote_put`, `ssh_exec`, `run_command`, `read_file`, `write_file`, `edit_file`, `grep`, `http_request` (groups `build`, `device`, `study`, `remote`).
 
-**Shape:** authorization and provenance, hashes, and isolation first; map the format and the Android layers; recover entry points, call graph, constants, triggers, algorithms, native code, and the dynamic behavior; use Paranoia on a PC for PE, ELF, and Mach-O (not DEX, no ARM32, no debugger, partial pseudocode); compare the official and redistributed builds; prove a backdoor by a trigger and an action path; report evidence, test vectors, indicators, confidence, and what was not run. A suspected malware sample is not run on this daily phone; without a disposable device, stop at static analysis.
+**Shape:** authorization and origin records, hashes, and isolation first; map the format and the Android layers; recover entry points, call graph, constants, triggers, algorithms, native code, and the dynamic behavior; use Paranoia on a PC for PE, ELF, and Mach-O (not DEX, no ARM32, no debugger, partial pseudocode); compare the official and redistributed builds; prove a backdoor by a trigger and an action path; report evidence, test vectors, indicators, confidence, and what was not run. A suspected malware sample is not run on this daily phone; without a disposable device, stop at static analysis.
 
 ### review
 

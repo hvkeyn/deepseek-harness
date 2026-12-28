@@ -31,7 +31,7 @@ function files(root) {
       else if (entry.name.endsWith('.md') && !DOCS.has(entry.name.replace(/\.md$/, ''))) out.push(full)
     }
   }
-  try { walk(root) } catch { /* root absent is fine */ }
+  try { walk(root) } catch (error) { void error /* root absent is fine */ }
   return out
 }
 

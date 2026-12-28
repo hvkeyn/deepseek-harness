@@ -11,7 +11,6 @@ import { SkillsPage } from './SkillsPage.tsx'
 import type { CatalogSnapshot } from './SkillCatalogSection.tsx'
 import { SkillsPanelIcon } from './SkillsPanelIcon.tsx'
 import { en, ru, zh, type SkillsLocaleKey } from './locales.ts'
-import type { SkillAdminEntry } from './api.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -28,10 +27,10 @@ export const inject = ['slots', 'locale', 'remote', 'remote.skills']
 
 /** Unwrap one Remote result, turning a failure into a thrown error for the tab. */
 async function unwrap<T>(
-  run: () => Promise<{ ok: true, value: T } | { ok: false, error: { code: string, message: string } }>,
+  run: () => Promise<{ ok: true; value: T } | { ok: false; error: { code: string; message: string } }>,
 ): Promise<T> {
   const result = await run()
-  if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)
+  if (!result.ok) throw /* plain-error: the management tab reports Remote failures in its own error state. */ new Error(`${result.error.code}: ${result.error.message}`)
   return result.value
 }
 
@@ -42,21 +41,27 @@ export function apply(ctx: ClientContext): void {
 
   const language = (): 'ru' | 'zh' | 'en' => {
     const tag = (navigator.language || 'en').toLowerCase()
-    return tag.startsWith('ru') ? 'ru' : tag.startsWith('zh') ? 'zh' : 'en'
+    if (tag.startsWith('ru')) return 'ru'
+    if (tag.startsWith('zh')) return 'zh'
+    return 'en'
   }
   const loadCatalog = async (): Promise<CatalogSnapshot> => {
     const value = await unwrap(() => ctx.remote.skills.fetchCatalog({}))
     const current = language()
     return {
       installed: value.installed,
-      skills: value.skills.map(skill => ({
-        name: skill.name,
-        version: skill.version,
-        sha256: skill.sha256,
-        ...skill.bytes === undefined ? {} : { bytes: skill.bytes },
-        description: (current === 'ru' ? skill.description.ru : current === 'zh' ? skill.description.zh : undefined)
-          ?? skill.description.en,
-      })),
+      skills: value.skills.map((skill) => {
+        let description = skill.description.en
+        if (current === 'ru') description = skill.description.ru ?? description
+        else if (current === 'zh') description = skill.description.zh ?? description
+        return {
+          name: skill.name,
+          version: skill.version,
+          sha256: skill.sha256,
+          ...skill.bytes === undefined ? {} : { bytes: skill.bytes },
+          description,
+        }
+      }),
     }
   }
   const installSkill = async (name: string): Promise<void> => { await unwrap(() => ctx.remote.skills.installSkill({ name })) }
@@ -66,7 +71,7 @@ export function apply(ctx: ClientContext): void {
     t: translator as (key: string) => string,
     list: async () => {
       const value = await unwrap(() => ctx.remote.skills.listAdmin({}))
-      return { skills: value.skills as readonly SkillAdminEntry[], autoAttach: value.autoAttach }
+      return { skills: value.skills, autoAttach: value.autoAttach }
     },
     setAutoAttach: async (enabled) => { await unwrap(() => ctx.remote.skills.setAutoAttach({ enabled })) },
     setEnabled: async (name, enabled) => { await unwrap(() => ctx.remote.skills.setEnabled({ name, enabled })) },
@@ -99,7 +104,7 @@ export function apply(ctx: ClientContext): void {
   }, SkillsPage))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',
-    id: 'skills' as MainPanelId,
+    id: 'skills',
     order: 5,
     label: () => t('tab'),
     locale: NS,

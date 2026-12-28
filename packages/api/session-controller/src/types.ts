@@ -769,7 +769,7 @@ export interface SkillCatalogEntry {
   /** Size of the published file in bytes, when the index reports it. */
   readonly bytes?: number
   /** Summaries by language; a missing language falls back to English. */
-  readonly description: { readonly en: string, readonly ru?: string, readonly zh?: string }
+  readonly description: { readonly en: string; readonly ru?: string; readonly zh?: string }
 }
 
 /** Remote catalog plus the locally installed hashes. */
@@ -779,7 +779,7 @@ export interface SkillCatalogValue {
   /** Published skills, in catalog order. */
   readonly skills: readonly SkillCatalogEntry[]
   /** Installed skills with the hash of the file currently on disk. */
-  readonly installed: readonly { readonly name: string, readonly sha256: string }[]
+  readonly installed: readonly { readonly name: string; readonly sha256: string }[]
 }
 
 /** Install or refresh one catalog skill. */
@@ -807,9 +807,9 @@ export interface SkillImportRequest {
 /** Result of importing local skill files. */
 export interface SkillImportValue {
   /** Files written into `~/.dsh/skills`, with the path each one landed at. */
-  readonly imported: readonly { readonly name: string, readonly path: string }[]
+  readonly imported: readonly { readonly name: string; readonly path: string }[]
   /** Files left alone, with the reason. */
-  readonly skipped: readonly { readonly file: string, readonly reason: string }[]
+  readonly skipped: readonly { readonly file: string; readonly reason: string }[]
 }
 
 

@@ -6,7 +6,6 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { SkillRegistry } from '@deepseek-ai/dsh-skill'
 import { isUserInvocable } from '@deepseek-ai/dsh-skill'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
-import { SessionSeq } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -17,9 +16,22 @@ import { basename, join, relative, isAbsolute, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
-  SkillAdminListRequest, SkillAdminValue, SkillAutoAttachRequest, SkillAutoAttachValue, SkillCatalogEntry, SkillCatalogValue, SkillCreateRequest,
-  SkillImportRequest, SkillImportValue, SkillInstallRequest, SkillInstallValue, SkillListRequest, SkillListValue, SkillMutationValue,
-  SkillRemoveRequest, SkillToggleRequest,
+  SkillAdminListRequest,
+  SkillAdminValue,
+  SkillAutoAttachRequest,
+  SkillAutoAttachValue,
+  SkillCatalogEntry,
+  SkillCatalogValue,
+  SkillCreateRequest,
+  SkillImportRequest,
+  SkillImportValue,
+  SkillInstallRequest,
+  SkillInstallValue,
+  SkillListRequest,
+  SkillListValue,
+  SkillMutationValue,
+  SkillRemoveRequest,
+  SkillToggleRequest,
 } from './types.ts'
 
 /** Skill name accepted by the local skill contract. */
@@ -85,7 +97,7 @@ export class SessionSkillCatalog extends TypertRemoteService {
       const skills = await target.registry.list({ cwd: target.cwd, scope: target.scope })
       // Files in the user root are listed even when no provider in this
       // composition scans it: the panel must show what it can install.
-      const listed = new Map<string, { name: string, description: string, path?: string }>()
+      const listed = new Map<string, { name: string; description: string; path?: string }>()
       for (const skill of skills) {
         listed.set(skill.name, {
           name: skill.name,
@@ -178,6 +190,7 @@ export class SessionSkillCatalog extends TypertRemoteService {
    * @throws RemoteError for an invalid name, an oversized body, or an existing file.
    */
   @Remote
+  // oxlint-disable-next-line typescript/require-await -- Remote methods stay async so validation failures are promise rejections.
   async create(request: SkillCreateRequest, signal: AbortSignal): Promise<SkillMutationValue> {
     if (signal.aborted) throw new RemoteError('gateway/cancelled', 'skill creation was cancelled', {})
     if (!SKILL_NAME.test(request.name)) {
@@ -238,19 +251,19 @@ export class SessionSkillCatalog extends TypertRemoteService {
    * @returns applied skill names in first-use order.
    */
   @Remote
-  async activeSkills(request: SkillListRequest, signal: AbortSignal): Promise<{ entries: readonly { name: string, seq: number }[] }> {
+  async activeSkills(request: SkillListRequest, signal: AbortSignal): Promise<{ entries: readonly { name: string; seq: number }[] }> {
     const live = this.ctx.agents.get(request.sessionId)
     if (live === undefined) return { entries: [] }
     // Keep the latest invocation per skill: the composer shows a chip again when
     // a skill is re-applied, not only the first time it appears in the Session.
     const latest = new Map<string, number>()
-    for (let index = 0; index < live.session.seq; index += 1) {
+    const events = await live.session.readEvents()
+    for (const event of events) {
       if (signal.aborted) break
-      const event = live.session.eventAt(SessionSeq(index))
-      if (event?.type !== 'user/message') continue
+      if (event.type !== 'user/message') continue
       const source = event.data.source
       if (source.kind !== 'skill-invocation' || source.auto === true) continue
-      latest.set(source.name, index)
+      latest.set(source.name, Number(event.seq))
     }
     const entries = [...latest.entries()]
       .map(([name, seq]) => ({ name, seq }))
@@ -261,7 +274,7 @@ export class SessionSkillCatalog extends TypertRemoteService {
   /**
    * Read the published skill catalog and hash the locally installed files, so a
    * client can show what is installed and what has an update.
-   * @param request - optional Session; the catalog is the same for every Session.
+   * @param _request - optional Session; the catalog is the same for every Session.
    * @param signal - caller lifetime carried by the Remote transport.
    * @returns catalog entries and the installed name/hash pairs.
    * @throws RemoteError when the index cannot be fetched or parsed.
@@ -321,10 +334,12 @@ export class SessionSkillCatalog extends TypertRemoteService {
    * first `Use this …` line, because the provider ignores a skill without a name
    * and a description.
    * @param request - a file, directory, or zip path, with `~` expanded to the user profile.
+   * @param signal - caller lifetime carried by the Remote transport.
    * @returns the written skills and the files left alone with their reasons.
    * @throws RemoteError for an empty, unreadable, or broken archive path.
    */
   @Remote
+  // oxlint-disable-next-line typescript/require-await -- Remote methods stay async so validation failures are promise rejections.
   async importSkill(request: SkillImportRequest, signal: AbortSignal): Promise<SkillImportValue> {
     void signal
     const requested = request.path.trim()
@@ -339,8 +354,8 @@ export class SessionSkillCatalog extends TypertRemoteService {
     } catch {
       throw new RemoteError('gateway/bad-request', `skill import path is unreadable: ${source}`, {})
     }
-    const imported: { name: string, path: string }[] = []
-    const skipped: { file: string, reason: string }[] = []
+    const imported: { name: string; path: string }[] = []
+    const skipped: { file: string; reason: string }[] = []
     if (!isDirectory && source.toLowerCase().endsWith('.zip')) {
       let entries: Record<string, Uint8Array>
       try {
@@ -371,8 +386,8 @@ export class SessionSkillCatalog extends TypertRemoteService {
   private installSkillText(
     file: string,
     bytes: Uint8Array,
-    imported: { name: string, path: string }[],
-    skipped: { file: string, reason: string }[],
+    imported: { name: string; path: string }[],
+    skipped: { file: string; reason: string }[],
   ): void {
     const name = basename(file).replace(/\.md$/iu, '')
     if (!SKILL_NAME.test(name)) {
@@ -388,7 +403,7 @@ export class SessionSkillCatalog extends TypertRemoteService {
   }
 
   /** @returns installed user skills with the hash of each file on disk. */
-  private installedSkills(): { name: string, sha256: string }[] {
+  private installedSkills(): { name: string; sha256: string }[] {
     const root = join(this.dshHome(), 'skills')
     let names: string[]
     try {
@@ -422,7 +437,7 @@ export class SessionSkillCatalog extends TypertRemoteService {
   }
 
   /** Read the stored enablement document; a missing file is the normal first run. */
-  private readSettings(): { disabled: string[], autoAttach: boolean } {
+  private readSettings(): { disabled: string[]; autoAttach: boolean } {
     try {
       const parsed: unknown = JSON.parse(readFileSync(join(this.dshHome(), 'skills.json'), 'utf8'))
       if (typeof parsed !== 'object' || parsed === null) return { disabled: [], autoAttach: false }
@@ -474,7 +489,7 @@ export class SessionSkillCatalog extends TypertRemoteService {
   }
 
   /** Merge one setting into the stored document and apply the enablement it carries. */
-  private writeSettings(_registry: SkillRegistry, patch: { disabled?: readonly string[], autoAttach?: boolean }): void {
+  private writeSettings(_registry: SkillRegistry, patch: { disabled?: readonly string[]; autoAttach?: boolean }): void {
     const current = this.readSettings()
     const next = {
       disabled: patch.disabled === undefined ? current.disabled : [...new Set(patch.disabled)],
@@ -494,7 +509,7 @@ export class SessionSkillCatalog extends TypertRemoteService {
    */
   private async targetFor(
     sessionId: SessionId | undefined, signal: AbortSignal,
-  ): Promise<{ registry: SkillRegistry, cwd: string, scope: ScopeKey | undefined, release?: () => Promise<void> }> {
+  ): Promise<{ registry: SkillRegistry; cwd: string; scope: ScopeKey | undefined; release?: () => Promise<void> }> {
     if (sessionId === undefined) {
       const registry = this.ctx.get('skills')
       if (registry === undefined) {
@@ -615,11 +630,11 @@ function parseCatalog(parsed: unknown): SkillCatalogEntry[] {
     throw new RemoteError('gateway/internal', 'skill catalog has no skills array', {})
   }
   return skills.map((raw) => {
-    const value = raw as { name?: unknown, version?: unknown, url?: unknown, sha256?: unknown, bytes?: unknown, description?: unknown }
+    const value = raw as { name?: unknown; version?: unknown; url?: unknown; sha256?: unknown; bytes?: unknown; description?: unknown }
     if (typeof value.name !== 'string' || typeof value.url !== 'string' || typeof value.sha256 !== 'string') {
       throw new RemoteError('gateway/internal', 'skill catalog entry is malformed', {})
     }
-    const description = value.description as { en?: unknown, ru?: unknown, zh?: unknown } | undefined
+    const description = value.description as { en?: unknown; ru?: unknown; zh?: unknown } | undefined
     return {
       name: value.name,
       version: typeof value.version === 'string' ? value.version : '',

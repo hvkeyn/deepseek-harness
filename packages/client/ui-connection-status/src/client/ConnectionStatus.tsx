@@ -1,4 +1,4 @@
-/** Header chip that reports whether the Harness link is healthy, slow, or down. */
+/** Header chip that reports whether internet access is reachable, slow, or down. */
 
 import { useEffect, useState } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -13,8 +13,48 @@ const SLOW_MS = 1500
 /** How often the chip re-measures the link. */
 const INTERVAL_MS = 30_000
 
+/** Per-probe deadline; a stalled endpoint counts as unreachable. */
+const PROBE_TIMEOUT_MS = 3500
+
+/** Public connectivity checks whose answer proves internet reachability. */
+const PROBE_URLS = [
+  'https://api.deepseek.com/',
+  'https://connectivitycheck.gstatic.com/generate_204',
+  'https://www.cloudflare.com/cdn-cgi/trace',
+]
+
 /** Composed props: only the locale seat. */
 export type ConnectionStatusProps = PropsLocale<'connectionStatus'>
+
+/**
+ * Measure one endpoint.
+ * @param url - public connectivity endpoint.
+ * @returns latency in milliseconds, or undefined when the endpoint is unreachable.
+ */
+async function probe(url: string): Promise<number | undefined> {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => { controller.abort() }, PROBE_TIMEOUT_MS)
+  const started = performance.now()
+  try {
+    await fetch(url, { method: 'GET', mode: 'no-cors', cache: 'no-store', redirect: 'follow', signal: controller.signal })
+    return performance.now() - started
+  } catch (error: unknown) {
+    void error /* a failed or timed-out probe proves this endpoint is unreachable */
+    return undefined
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+/**
+ * Probe every endpoint in parallel.
+ * @returns the fastest successful latency in milliseconds, or undefined when all probes fail.
+ */
+async function probeInternet(): Promise<number | undefined> {
+  const latencies = (await Promise.all(PROBE_URLS.map(probe))).filter((value): value is number => value !== undefined)
+  if (latencies.length === 0) return undefined
+  return Math.min(...latencies)
+}
 
 /**
  * Render the connection chip.
@@ -27,19 +67,15 @@ export function ConnectionStatus({ t }: ConnectionStatusProps) {
   useEffect(() => {
     let active = true
     const measure = async (): Promise<void> => {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
         if (active) setMode('offline')
         return
       }
-      const started = performance.now()
-      try {
-        const response = await fetch(`${location.origin}/`, { method: 'HEAD', cache: 'no-store' })
-        const elapsed = performance.now() - started
-        if (!active) return
-        setMode(!response.ok ? 'offline' : elapsed > SLOW_MS ? 'slow' : 'online')
-      } catch {
-        if (active) setMode('offline')
-      }
+      const elapsed = await probeInternet()
+      if (!active) return
+      if (elapsed === undefined) setMode('offline')
+      else if (elapsed > SLOW_MS) setMode('slow')
+      else setMode('online')
     }
     void measure()
     const timer = window.setInterval(() => { void measure() }, INTERVAL_MS)

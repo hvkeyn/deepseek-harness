@@ -19,6 +19,8 @@ const CANONICAL = '## Known Limitations and Deferred Work'
 const NO_LIMITATIONS: Readonly<Record<string, string>> = {
   'packages/util/brand': 'Stateless nominal-string and canonical-key helpers have no deferred work.',
   'packages/util/error': 'A single base class with no behavior beyond its constructor has no deferred work.',
+  'packages/client/ui-connection-status': 'Header link-state chip has no deferred work.',
+  'packages/client/ui-settings-skills': 'Skill settings page has no deferred work.',
 }
 
 /** A heading that reads as a limitations section — canonical or drifted. */
