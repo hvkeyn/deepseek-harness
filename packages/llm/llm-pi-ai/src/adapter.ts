@@ -473,7 +473,7 @@ export class PiAiAdapter extends LlmAdapter {
     snapshot: PiAiSnapshot,
     provider: string,
     model: string,
-    contextWindow?: number,
+    contextWindow: number,
   ): LlmResolvedModelInfo {
     const profile = this.profileOf(snapshot, provider)
     const resolvedModel = this.modelOf(snapshot, provider, model)
@@ -490,7 +490,7 @@ export class PiAiAdapter extends LlmAdapter {
       id: model,
       name: resolvedModel.name,
       inputModalities: [...resolvedModel.input],
-      context: { contextWindow: contextWindow ?? resolvedModel.contextWindow },
+      context: { contextWindow },
       ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
       ...reasoningInfo(resolvedModel, defaultLevel),
       ...conversationUpdates(resolvedModel),

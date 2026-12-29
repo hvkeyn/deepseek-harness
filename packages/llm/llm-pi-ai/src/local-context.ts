@@ -47,11 +47,10 @@ function positiveInteger(value: unknown): number | undefined {
 }
 
 /** Parse a dotted IPv4 host into octets, or undefined for any other host text. */
-function ipv4Octets(host: string): readonly number[] | undefined {
+function ipv4Octets(host: string): readonly [number, number, number, number] | undefined {
   const parts = host.split('.')
   if (parts.length !== 4 || parts.some(part => !/^\d{1,3}$/u.test(part))) return undefined
-  const values = parts.map(Number)
-  return values.every(value => value >= 0 && value <= 255) ? values : undefined
+  return [Number(parts[0]), Number(parts[1]), Number(parts[2]), Number(parts[3])]
 }
 
 /**
@@ -69,29 +68,30 @@ export function isLocalEndpoint(baseURL: string | undefined): baseURL is string 
     return false
   }
   let host = parsed.hostname.toLowerCase()
-  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1)
-  const mapped = host.startsWith('::ffff:') ? host.slice('::ffff:'.length) : host
-  const octets = ipv4Octets(mapped)
+  if (host.startsWith('[')) host = host.slice(1, -1)
+  const octets = ipv4Octets(host)
   if (octets !== undefined) {
     const [a, b] = octets
     if (a === 127 || a === 10 || a === 0) return true
-    if (a === 172 && b !== undefined && b >= 16 && b <= 31) return true
-    if ((a === 192 || a === 169 || a === 100) && b !== undefined) {
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 || a === 169 || a === 100) {
       if (a === 192) return b === 168
       if (a === 169) return b === 254
       return b >= 64 && b <= 127
     }
     return false
   }
-  if (host === '::1' || host === '0:0:0:0:0:0:0:1') return true
-  const first = host.split(':')[0] ?? ''
-  if (first.startsWith('fc') || first.startsWith('fd')) return true
-  if (first.startsWith('fe') && '89ab'.includes(first.charAt(2))) return true
-  const name = host.endsWith('.') ? host.slice(0, -1) : host
+  if (host.includes(':')) {
+    if (host === '::1') return true
+    const first = host.slice(0, host.indexOf(':'))
+    if (first.startsWith('fc') || first.startsWith('fd')) return true
+    return first.startsWith('fe') && '89ab'.includes(first.charAt(2))
+  }
+  const name = host.replace(/\.$/u, '')
   if (name === 'localhost' || name.endsWith('.localhost')) return true
   if (['.local', '.lan', '.home', '.internal', '.home.arpa'].some(suffix => name.endsWith(suffix))) return true
   // A single-label hostname names a machine on the local network, not a public DNS name.
-  return name.length > 0 && !name.includes('.') && !name.includes(':')
+  return !name.includes('.')
 }
 
 /** Case-insensitive probe headers with an optional bearer credential. */
