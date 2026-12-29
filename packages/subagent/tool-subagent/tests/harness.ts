@@ -13,6 +13,7 @@ import * as mock from './scripted-provider.ts'
 import type { Config as toolConfig } from '../src/index.ts'
 import * as tool from '../src/index.ts'
 import SubagentModelSelectionConfig from '../src/model-selection-settings.ts'
+import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 
 const contexts = new Set<Context>()
 afterEach(async () => {
@@ -32,6 +33,7 @@ export const testToolSignal = new AbortController().signal
 /** Mount the real tool and service stack around one scripted subagent provider. */
 const setupAgents = new WeakMap<Context, Agent>()
 const setupProviders = new WeakMap<Context, Awaited<ReturnType<typeof mock.mountScriptedProvider>>>()
+const setupSubagentConfigs = new WeakMap<Context, Awaited<ReturnType<typeof liveConfig>>>()
 let setupAgentCounter = 0
 
 /** Test-only opt-in translated to the real Host setting and Session path. */
@@ -42,6 +44,10 @@ type SetupConfig = toolConfig & {
   /** Host default child route sampled by a `withModelSelection` setup. */
   hostDefaultModel?: { provider: string; model: string }
   parentAgentOptions?: AgentOptions
+  /** Mount `SubagentRuntime` through Loader so tests can update its enabled setting live. */
+  liveSubagentSettings?: boolean
+  /** Initial value of the Host Subagent enabled setting. */
+  subagentEnabled?: boolean
 }
 
 const TEST_ALLOWED_MODELS = [
@@ -53,9 +59,35 @@ const TEST_ALLOWED_MODELS = [
   { provider: 'missing', model },
 ])
 
+async function mountSubagents(ctx: Context, config: {
+  liveSubagentSettings?: boolean
+  subagentEnabled?: boolean
+}): Promise<void> {
+  if (config.liveSubagentSettings === true || config.subagentEnabled !== undefined) {
+    const live = await liveConfig(ctx, SubagentRuntime, config.subagentEnabled === undefined ? {} : { enabled: config.subagentEnabled })
+    setupSubagentConfigs.set(ctx, live)
+    return
+  }
+  await ctx.plugin(SubagentRuntime)
+}
+
+/** Update the Host Subagent setting of a setup mounted with live settings. */
+export async function updateSubagentSettings(ctx: Context, patch: Record<string, unknown>): Promise<void> {
+  const live = setupSubagentConfigs.get(ctx)
+  if (live === undefined) throw new Error('context has no live subagent settings')
+  await live.update(patch)
+}
+
 export async function setup(toolConfig: SetupConfig, mockConfig: Partial<mock.Config> = {}): Promise<Context> {
   const ctx = ownContext(new Context())
-  const { withModelSelection, hostSelectionEnabled = true, hostDefaultModel, parentAgentOptions, ...config } = toolConfig
+  const {
+    withModelSelection, hostSelectionEnabled = true, hostDefaultModel, parentAgentOptions,
+    liveSubagentSettings, subagentEnabled, ...config
+  } = toolConfig
+  const subagentSettings = {
+    ...liveSubagentSettings === undefined ? {} : { liveSubagentSettings },
+    ...subagentEnabled === undefined ? {} : { subagentEnabled },
+  }
   await mountAgentLoopTestDependencies(ctx)
   if (withModelSelection === true) {
     await ctx.plugin(SubagentModelSelectionConfig, {
@@ -65,7 +97,7 @@ export async function setup(toolConfig: SetupConfig, mockConfig: Partial<mock.Co
     })
     await ctx.plugin(AgentLoop, {})
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
+    await mountSubagents(ctx, subagentSettings)
     const provider = await mock.mountScriptedProvider(ctx, { name: 'mock', ...mockConfig })
     setupProviders.set(ctx, provider)
     const handle = await ctx.agents.create({
@@ -83,7 +115,7 @@ export async function setup(toolConfig: SetupConfig, mockConfig: Partial<mock.Co
   }
   await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await mountSubagents(ctx, subagentSettings)
   const provider = await mock.mountScriptedProvider(ctx, { name: 'mock', ...mockConfig })
   setupProviders.set(ctx, provider)
   await ctx.plugin(tool, config)

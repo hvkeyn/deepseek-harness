@@ -5,6 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 
 /** Wait failures retain a stable machine-readable reason through tool execution. */
 class AgentWaitError extends HarnessError {
@@ -78,16 +79,17 @@ function waitForInput(
 }
 
 /**
- * Register one inbox wait tool and cancel its waits when the plugin unloads.
- * @param ctx - plugin context owning the tool, event listeners, and wait lifetime.
+ * Build the `wait_agent` tool definition and cancel its waits when the plugin unloads.
+ * @param ctx - plugin context owning the event listeners and wait lifetime.
+ * @returns the tool definition for registration by the control plugin.
  */
-export function registerWaitAgent(ctx: Context): void {
+export function waitAgentDefinition(ctx: Context): ToolDefinition {
   const lifetime = new AbortController()
   const reported: ReportedInput = new WeakMap()
   ctx.effect(() => () => {
     lifetime.abort(new AgentWaitError('wait_agent ended because its plugin was unloaded', 'WAIT_UNAVAILABLE'))
   }, 'subagent-control.waits()')
-  ctx.tools.register(defineTool({
+  return defineTool({
     name: 'wait_agent',
     host: 'independent',
     description: 'Wait for input at your next step, including agent messages, completion notifications, and user steering. Returns immediately if new input is pending. `timedOut: false` means new input is pending. Pending input is delivered to the model after code execution finishes.',
@@ -115,5 +117,5 @@ export function registerWaitAgent(ctx: Context): void {
       }
       return await waitForInput(ctx, exec.agent, timeoutMs, exec.signal, lifetime.signal, reported, exec.rootCallId)
     },
-  }))
+  })
 }

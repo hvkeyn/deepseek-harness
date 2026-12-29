@@ -586,13 +586,20 @@ describe('SubagentLimitsCardController', () => {
     const host = stubConfigForm<SubagentLimitsSettings>()
     const face = new SubagentLimitsCardController(host.scope).inject()
     const state = () => face.hooks.subagentLimitsCard.getSnapshot()
-    host.publish({ status: 'ready', writable: true, value: { maxDepth: 3, maxActiveSubagents: 8 }, base: { maxDepth: 3, maxActiveSubagents: 8 }, user: {} })
+    host.publish({ status: 'ready', writable: true, value: { enabled: true, maxDepth: 3, maxActiveSubagents: 8 }, base: { enabled: true, maxDepth: 3, maxActiveSubagents: 8 }, user: {} })
     acceptWrites(host)
+    expect(state().enabled.text).toBe('true')
     expect(state().maxActiveSubagents.text).toBe('8')
     for (const draft of ['-1', '1.5', '9007199254740992', 'wat', '-0']) {
       face.edit('maxDepth', draft)
       expect(state().invalid).toBe(true)
     }
+    face.edit('enabled', 'maybe')
+    expect(state().invalid).toBe(true)
+    face.edit('enabled', 'true')
+    face.edit('maxDepth', '3')
+    expect(state().invalid).toBe(false)
+    face.edit('enabled', 'false')
     face.edit('maxDepth', '0')
     face.edit('maxActiveSubagents', '0')
     expect(state().invalid).toBe(true)
@@ -600,13 +607,14 @@ describe('SubagentLimitsCardController', () => {
     expect(host.set).not.toHaveBeenCalled()
     face.save()
     await vi.waitFor(() => { expect(state().saving).toBe(false) })
-    expect(host.scope.getSnapshot().value).toEqual({ maxDepth: 0, maxActiveSubagents: 12 })
+    expect(host.scope.getSnapshot().value).toEqual({ enabled: false, maxDepth: 0, maxActiveSubagents: 12 })
+    face.resetField('enabled')
     face.resetField('maxDepth')
     face.edit('maxActiveSubagents', '')
     expect(state().invalid).toBe(false)
     face.save()
     await vi.waitFor(() => { expect(state().saving).toBe(false) })
-    expect(host.scope.getSnapshot().value).toEqual({ maxDepth: 3, maxActiveSubagents: 8 })
+    expect(host.scope.getSnapshot().value).toEqual({ enabled: true, maxDepth: 3, maxActiveSubagents: 8 })
   })
 })
 
@@ -618,8 +626,8 @@ describe('shared Subagent card actions', () => {
     const modelFace = new SubagentModelSelectionCardController(models.scope, modelsApi().ctx).inject()
     limits.publish({
       status: 'ready', writable: true, revision: 2,
-      value: { maxDepth: 3, maxActiveSubagents: 8 },
-      base: { maxDepth: 3, maxActiveSubagents: 8 }, user: {},
+      value: { enabled: true, maxDepth: 3, maxActiveSubagents: 8 },
+      base: { enabled: true, maxDepth: 3, maxActiveSubagents: 8 }, user: {},
     })
     models.publish({
       status: 'ready', writable: true, revision: 5,
@@ -663,7 +671,7 @@ describe('shared Subagent card actions', () => {
     const pending = deferred<undefined>()
     const set = vi.spyOn(limits.scope, 'mutate').mockImplementationOnce(async () => {
       await pending.promise
-      limits.publish({ value: { maxDepth: 2, maxActiveSubagents: 8 }, user: { maxDepth: 2 } })
+      limits.publish({ value: { enabled: true, maxDepth: 2, maxActiveSubagents: 8 }, user: { maxDepth: 2 } })
       return true
     })
     face.editLimit('maxDepth', '2')

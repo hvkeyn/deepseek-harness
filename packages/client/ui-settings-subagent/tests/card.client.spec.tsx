@@ -38,6 +38,7 @@ function renderSubagent(
 ) {
   const limits = createSnapshotStore<SubagentLimitsCardState>({
     ...settled,
+    enabled: field('true'),
     maxDepth: field('3'),
     maxActiveSubagents: field('8'),
     ...limitState,
@@ -79,6 +80,26 @@ function renderSubagentModelSelection(state: Partial<SubagentModelSelectionCardS
 }
 
 describe('Subagent model selection fields', () => {
+  it('stages the subagent enable switch in the limits card', () => {
+    const { actions } = renderSubagent()
+
+    const control = screen.getByRole('switch', { name: en.subagentEnabled })
+    expect(control.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(control)
+
+    expect(actions.editLimit).toHaveBeenCalledWith('enabled', 'false')
+  })
+
+  it('stages enabling when the subagent switch is off', () => {
+    const { actions } = renderSubagent({ enabled: field('false') })
+
+    const control = screen.getByRole('switch', { name: en.subagentEnabled })
+    expect(control.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(control)
+
+    expect(actions.editLimit).toHaveBeenCalledWith('enabled', 'true')
+  })
+
   it('renders the default-off preference in its staged plugin card', () => {
     const actions = renderSubagentModelSelection()
 
@@ -164,7 +185,7 @@ describe('Subagent model selection fields', () => {
       catalogStatus: 'ready',
     })
 
-    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('switch', { name: en.subagentModelSelectionToggle }).getAttribute('aria-checked')).toBe('true')
     expect(screen.getByText('Alpha API', { exact: true })).toBeTruthy()
     fireEvent.click(screen.getByRole('checkbox', { name: /Fast/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /Deep/ }))
@@ -259,7 +280,7 @@ describe('Subagent model selection fields', () => {
 
     cleanup()
     const actions = renderSubagentModelSelection({ writable: false })
-    const control = screen.getByRole('switch') as HTMLButtonElement
+    const control = screen.getByRole('switch', { name: en.subagentModelSelectionToggle }) as HTMLButtonElement
     expect(control.disabled).toBe(true)
     expect(screen.getByLabelText(en.subagentDefaultModel)).toHaveProperty('disabled', true)
     fireEvent.click(control)
@@ -277,7 +298,8 @@ describe('SubagentCard', () => {
   it('renders limits without model selection when only limits are served', () => {
     renderSubagent({}, { available: false })
     expect(screen.getByLabelText(en.subagentMaxDepth)).toBeTruthy()
-    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.getByRole('switch', { name: en.subagentEnabled })).toBeTruthy()
+    expect(screen.queryByRole('switch', { name: en.subagentModelSelectionToggle })).toBeNull()
   })
 
   it('shows both sections on one page with one save footer', () => {
@@ -349,13 +371,15 @@ describe('SubagentCard', () => {
       models.set({ ...models.getSnapshot(), saving: true })
     })
     expect(screen.getByLabelText(en.subagentMaxDepth)).toHaveProperty('disabled', true)
-    expect(screen.getByRole('switch')).toHaveProperty('disabled', true)
+    expect(screen.getByRole('switch', { name: en.subagentEnabled })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('switch', { name: en.subagentModelSelectionToggle })).toHaveProperty('disabled', true)
     expect(screen.getByLabelText(en.subagentDefaultModel)).toHaveProperty('disabled', true)
     expect(screen.getByRole('button', { name: en.saving })).toHaveProperty('disabled', true)
     act(() => { limits.set({ ...limits.getSnapshot(), saving: false, dirty: false }) })
-    expect(screen.getByRole('switch')).toHaveProperty('disabled', true)
+    expect(screen.getByRole('switch', { name: en.subagentEnabled })).toHaveProperty('disabled', true)
     act(() => { models.set({ ...models.getSnapshot(), saving: false, dirty: false }) })
-    expect(screen.getByRole('switch')).toHaveProperty('disabled', false)
+    expect(screen.getByRole('switch', { name: en.subagentEnabled })).toHaveProperty('disabled', false)
+    expect(screen.getByRole('switch', { name: en.subagentModelSelectionToggle })).toHaveProperty('disabled', false)
     expect(screen.getByRole('button', { name: en.save })).toHaveProperty('disabled', true)
   })
 
@@ -369,14 +393,14 @@ describe('SubagentCard', () => {
       limits.set({ ...limits.getSnapshot(), saving: false, dirty: false })
       models.set({ ...models.getSnapshot(), saving: false, failed: true })
     })
-    expect(screen.getByRole('switch')).toBeTruthy()
+    expect(screen.getByRole('switch', { name: en.subagentModelSelectionToggle })).toBeTruthy()
     expect(screen.getByText(en.saveFailed)).toBeTruthy()
     expect(screen.getByRole('button', { name: en.save })).toHaveProperty('disabled', false)
   })
 
   it('renders model-only deployments without limit controls', () => {
     renderSubagent({ available: false })
-    expect(screen.getByRole('switch')).toBeTruthy()
+    expect(screen.getByRole('switch', { name: en.subagentModelSelectionToggle })).toBeTruthy()
     expect(screen.queryByLabelText(en.subagentMaxDepth)).toBeNull()
   })
 })

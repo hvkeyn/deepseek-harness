@@ -38,11 +38,11 @@ function project(
 }
 
 /**
- * Register the `list_agents` tool.
- * @param ctx - context carrying the tool registry, subagent service, and live Agent registry.
- * @returns the registered definition for scoped availability checks.
+ * Build the `list_agents` tool definition.
+ * @param ctx - context carrying the subagent service and live Agent registry.
+ * @returns the tool definition for registration by the control plugin.
  */
-export function registerListAgents(ctx: Context): ToolDefinition {
+export function listAgentsDefinition(ctx: Context): ToolDefinition {
   const definition = defineTool({
     name: 'list_agents',
     host: 'independent',
@@ -108,6 +108,5 @@ export function registerListAgents(ctx: Context): ToolDefinition {
       }
     },
   })
-  ctx.tools.register(definition)
   return definition
 }

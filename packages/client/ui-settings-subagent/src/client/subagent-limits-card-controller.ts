@@ -8,12 +8,14 @@ import {
 
 /** Host-owned delegation defaults and live capacity. */
 export interface SubagentLimitsSettings {
+  enabled: boolean
   maxDepth: number
   maxActiveSubagents: number
 }
 
 /** Effective values and drafts presented by the limits card. */
 export interface SubagentLimitsCardState extends SettingsFormShell {
+  enabled: SettingsFieldState
   maxDepth: SettingsFieldState
   maxActiveSubagents: SettingsFieldState
 }
@@ -38,6 +40,18 @@ function limitField(field: keyof SubagentLimitsSettings, minimum: number): Setti
   }
 }
 
+function enabledField(field: keyof SubagentLimitsSettings): SettingsFieldSpec {
+  return {
+    field,
+    format: value => value === true ? 'true' : 'false',
+    parse: (text) => {
+      if (text === 'true') return { kind: 'set', value: true }
+      if (text === 'false') return { kind: 'set', value: false }
+      return undefined
+    },
+  }
+}
+
 /** Bind two independently resettable limits to one staged settings form. */
 export class SubagentLimitsCardController {
   private readonly form: SettingsFormModel<SubagentLimitsSettings>
@@ -45,9 +59,14 @@ export class SubagentLimitsCardController {
 
   /** @param scope - The Host's `subagent` settings section. */
   constructor(scope: SettingsFormScope<SubagentLimitsSettings>) {
-    this.form = new SettingsFormModel(scope, [limitField('maxDepth', 0), limitField('maxActiveSubagents', 1)])
+    this.form = new SettingsFormModel(scope, [
+      enabledField('enabled'),
+      limitField('maxDepth', 0),
+      limitField('maxActiveSubagents', 1),
+    ])
     this.store = this.form.bind(() => ({
       ...this.form.shell(),
+      enabled: this.form.field('enabled'),
       maxDepth: this.form.field('maxDepth'),
       maxActiveSubagents: this.form.field('maxActiveSubagents'),
     }))

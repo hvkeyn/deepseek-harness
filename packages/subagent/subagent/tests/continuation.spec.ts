@@ -310,6 +310,29 @@ describe('continuable activation capacity', () => {
     }
   })
 
+  it('emits enabled changes when the Host layers the enable setting', async () => {
+    const ctx = new Context()
+    try {
+      await mountWorkingDirectoryFixture(ctx)
+      await ctx.plugin(PersistedSessionDataService)
+      if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
+      const live = await liveConfig(ctx, SubagentRuntime)
+      const changes: boolean[] = []
+      ctx.on('subagent/enabled-changed', (enabled) => { changes.push(enabled) })
+      expect(ctx.subagents.enabled).toBe(true)
+      await live.update({ maxDepth: 2 })
+      expect(changes).toEqual([])
+      await live.update({ enabled: false })
+      expect(ctx.subagents.enabled).toBe(false)
+      expect(changes).toEqual([false])
+      await live.update({ enabled: true })
+      expect(ctx.subagents.enabled).toBe(true)
+      expect(changes).toEqual([false, true])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('applies capacity edits to an existing root without stopping resident children', async () => {
     const release = Promise.withResolvers<undefined>()
     const adapter = new GatedAdapter(Array.from({ length: 4 }, () => ({ chunks: textResponse('done'), gate: release.promise })))

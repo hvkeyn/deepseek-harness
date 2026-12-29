@@ -11,12 +11,13 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { defineTool, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { ROOT_AGENT_NAME } from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-agent-team'
-import { registerListAgents } from './list-agents.ts'
-import { registerWaitAgent } from './wait-agent.ts'
+import { listAgentsDefinition } from './list-agents.ts'
+import { waitAgentDefinition } from './wait-agent.ts'
 
 export const name = 'tool-subagent-control'
 export const inject = ['tools', 'subagents', 'agents', 'systemPrompt']
@@ -39,8 +40,8 @@ export const Config: z<Config> = z.object({
  */
 export function apply(ctx: Context, config: Config = {}): void {
   const interrupt = config.interrupt !== false
-  registerListAgents(ctx)
-  registerWaitAgent(ctx)
+  const listAgents = listAgentsDefinition(ctx)
+  const waitAgent = waitAgentDefinition(ctx)
   const sendMessage = defineTool({
     name: 'send_message',
     host: 'independent',
@@ -83,14 +84,13 @@ export function apply(ctx: Context, config: Config = {}): void {
       return { messageId }
     },
   })
-  ctx.tools.register(sendMessage)
   ctx.systemPrompt.context({
     name: 'subagent:identity',
     order: ctx.systemPrompt.getContextOrder('SUBAGENT_DELEGATION'),
     required: true,
     interpolate: false,
     text: ({ agent }) => {
-      if (agent === undefined) return ''
+      if (agent === undefined || !ctx.subagents.enabled) return ''
       try {
         const names = ctx.subagents.namesOf(agent)
         let identity = names.parent === undefined
@@ -117,45 +117,68 @@ export function apply(ctx: Context, config: Config = {}): void {
       }
     },
   })
-  if (!interrupt) return
-  ctx.tools.register(defineTool({
-    name: 'interrupt_agent',
-    host: 'independent',
-    description:
-      'Ask a subagent to stop its current work. This call returns without waiting for it to stop. '
-      + 'You can continue a local subagent\'s conversation later with send_message. '
-      + 'External executions stop permanently and cannot receive follow-ups. Subagents it started will keep running.',
-    parameters: {
-      agent: {
-        type: 'string',
-        required: true,
-        description: 'The name of an agent created under you: your direct child or a deeper descendant.',
-      },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          accepted: { type: 'boolean', required: true },
+  let interruptTool: ToolDefinition | undefined
+  if (interrupt) {
+    interruptTool = defineTool({
+      name: 'interrupt_agent',
+      host: 'independent',
+      description:
+        'Ask a subagent to stop its current work. This call returns without waiting for it to stop. '
+        + 'You can continue a local subagent\'s conversation later with send_message. '
+        + 'External executions stop permanently and cannot receive follow-ups. Subagents it started will keep running.',
+      parameters: {
+        agent: {
+          type: 'string',
+          required: true,
+          description: 'The name of an agent created under you: your direct child or a deeper descendant.',
         },
       },
-      render: (args, _value) => [{
-        type: 'text',
-        text: `interrupt requested for agent ${args.agent}`,
-      }],
-    },
-    async execute(args, exec) {
-      const caller = exec.agent
-      if (!caller) {
-        // Ancestor authority requires an exact live calling agent.
-        throw new ToolContextUnavailableError('interrupt_agent requires a calling agent (exec.agent was undefined)')
-      }
-      const targetId = await ctx.subagents.resolveName(caller, args.agent, exec.signal)
-      // The service authorizes the exact live caller against the target's
-      // recorded lineage; the tool adds no authority of its own.
-      ctx.subagents.interrupt(targetId, { kind: 'ancestor', agent: caller })
-      return { accepted: true }
-    },
-  }))
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            accepted: { type: 'boolean', required: true },
+          },
+        },
+        render: (args, _value) => [{
+          type: 'text',
+          text: `interrupt requested for agent ${args.agent}`,
+        }],
+      },
+      async execute(args, exec) {
+        const caller = exec.agent
+        if (!caller) {
+          // Ancestor authority requires an exact live calling agent.
+          throw new ToolContextUnavailableError('interrupt_agent requires a calling agent (exec.agent was undefined)')
+        }
+        const targetId = await ctx.subagents.resolveName(caller, args.agent, exec.signal)
+        // The service authorizes the exact live caller against the target's
+        // recorded lineage; the tool adds no authority of its own.
+        ctx.subagents.interrupt(targetId, { kind: 'ancestor', agent: caller })
+        return { accepted: true }
+      },
+    })
+  }
+  const definitions: ToolDefinition[] = [
+    listAgents,
+    waitAgent,
+    sendMessage,
+    ...interruptTool === undefined ? [] : [interruptTool],
+  ]
+  let disposeTools: (() => void) | undefined
+  const syncTools = (): void => {
+    disposeTools?.()
+    disposeTools = undefined
+    if (!ctx.subagents.enabled) return
+    const disposers = definitions.map(definition => ctx.effect(
+      () => ctx.tools.register(definition),
+      `tool-subagent-control.${definition.name}`,
+    ))
+    disposeTools = () => {
+      for (const dispose of disposers) void dispose()
+    }
+  }
+  ctx.on('subagent/enabled-changed', () => { syncTools() })
+  syncTools()
 }

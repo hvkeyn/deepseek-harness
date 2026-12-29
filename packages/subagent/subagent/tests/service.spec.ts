@@ -759,3 +759,17 @@ it('rejects a disposed parent before starting provider execution', async () => {
   })).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
   expect(provider.startCount).toBe(0)
 })
+
+it('refuses new activations while Subagents are disabled in Host settings', async () => {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await mountAgentLoopTestDependencies(ctx)
+  await ctx.plugin(AgentLoop, {})
+  await mountWorkingDirectoryFixture(ctx)
+  await ctx.plugin(SubagentRuntime, { enabled: false })
+  expect(ctx.subagents.enabled).toBe(false)
+  await expect(ctx.subagents.startActivation({
+    provider: 'external', label: 'work', delivery: 'caller', signal: new AbortController().signal,
+    parent: fakeParent(), prompt: [],
+  })).rejects.toMatchObject({ code: 'SUBAGENTS_DISABLED' })
+})

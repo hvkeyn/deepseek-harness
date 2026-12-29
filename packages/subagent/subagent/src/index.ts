@@ -9,6 +9,7 @@ import type { Volatile } from '@deepseek-ai/cordis'
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -124,6 +125,12 @@ declare module '@deepseek-ai/cordis' {
      */
     'subagent/provider-removed'(name: string): void
     /**
+     * The Host's `subagent` settings section changed whether Subagents are enabled.
+     * @param enabled - whether new Subagent activations are permitted.
+     * @mode emit
+     */
+    'subagent/enabled-changed'(enabled: boolean): void
+    /**
      * A provider established a published child. For in-process providers,
      * `ctx.agents.get(info.id)` resolves during this notification.
      * Scope-filtered dispatch keys the carrier by the subagent tree root, so a
@@ -161,6 +168,8 @@ interface BrowserPromptSource {
 
 /** Host configuration for continuable subagent capacity. */
 export interface Config {
+  /** Whether agents may start Subagents; defaults to true. */
+  enabled: Volatile<boolean>
   /** Maximum live children sharing uninterrupted continuable parent links; defaults to 8. */
   maxActiveSubagents: Volatile<number>
   /** Default delegation depth for tools without an explicit limit; defaults to 1. */
@@ -170,6 +179,7 @@ export interface Config {
 /** Named provider registry with managed activations, durable discovery, and local child messaging. */
 export class SubagentRuntime extends TypertRemoteService {
   static Config = z.object({
+    enabled: z.boolean().default(true).volatile(),
     maxDepth: z.number().step(1).min(0).max(Number.MAX_SAFE_INTEGER).default(1).volatile(),
     maxActiveSubagents: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(8).volatile(),
   })
@@ -186,6 +196,9 @@ export class SubagentRuntime extends TypertRemoteService {
   constructor(ctx: Context, private config: Config) {
     super(ctx, 'subagents')
     this.emitLifecycle = createLifecycleEmitter(this.ctx, parent => scopeTarget(this, parent))
+    this.ctx.on('loader/volatile-update', (paths) => {
+      if (paths.some(path => path[0] === 'enabled')) this.ctx.emit('subagent/enabled-changed', this.enabled)
+    })
   }
 
   protected async [Service.init](): Promise<void> {
@@ -211,6 +224,11 @@ export class SubagentRuntime extends TypertRemoteService {
   /** Current concurrency limit shared by all descendants in each subagent tree. */
   get maxActiveSubagents(): number {
     return this.config.maxActiveSubagents.get()
+  }
+
+  /** Whether new Subagent activations are permitted by the Host setting. */
+  get enabled(): boolean {
+    return this.config.enabled.get()
   }
 
   /**
@@ -247,6 +265,12 @@ export class SubagentRuntime extends TypertRemoteService {
    * @throws PROVIDER_CHANGED if the selected provider is removed or replaced before dispatch.
    */
   async startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation> {
+    if (!this.enabled) {
+      throw new SubagentError(
+        'Subagents are disabled in Settings; carry out the task directly or enable Subagents first',
+        'SUBAGENTS_DISABLED',
+      )
+    }
     const provider = this.expectProvider(spec.provider)
     if (spec.childId !== undefined && provider.continuable !== true) {
       throw new SubagentError('reserved child ids require a local backend', 'UNSUPPORTED_CAPABILITY')
