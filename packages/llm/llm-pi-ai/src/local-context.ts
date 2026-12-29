@@ -40,9 +40,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** A positive integer from a number or a decimal string. */
 function positiveInteger(value: unknown): number | undefined {
-  const parsed = typeof value === 'number'
-    ? value
-    : typeof value === 'string' && /^\d+$/u.test(value) ? Number(value) : Number.NaN
+  let parsed = Number.NaN
+  if (typeof value === 'number') parsed = value
+  else if (typeof value === 'string' && /^\d+$/u.test(value)) parsed = Number(value)
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined
 }
 
@@ -170,8 +170,9 @@ async function probeOllamaPs(
   if (!isRecord(body) || !Array.isArray(body['models'])) return undefined
   for (const entry of body['models']) {
     if (!isRecord(entry)) continue
-    const name = typeof entry['name'] === 'string' ? entry['name']
-      : typeof entry['model'] === 'string' ? entry['model'] : undefined
+    let name: string | undefined
+    if (typeof entry['name'] === 'string') name = entry['name']
+    else if (typeof entry['model'] === 'string') name = entry['model']
     if (name === undefined || !modelMatches(model, name)) continue
     const context = positiveInteger(entry['context_length'])
     if (context !== undefined) return context
@@ -254,12 +255,14 @@ async function probeOpenAiModels(
   for (const url of urls) {
     const body = await readJson(fetcher, url, { headers })
     if (!isRecord(body)) continue
-    const entries: readonly unknown[] = Array.isArray(body['data']) ? body['data']
-      : Array.isArray(body['models']) ? body['models'] : []
+    let entries: readonly unknown[] = []
+    if (Array.isArray(body['data'])) entries = body['data']
+    else if (Array.isArray(body['models'])) entries = body['models']
     for (const entry of entries) {
       if (!isRecord(entry)) continue
-      const id = typeof entry['id'] === 'string' ? entry['id']
-        : typeof entry['name'] === 'string' ? entry['name'] : undefined
+      let id: string | undefined
+      if (typeof entry['id'] === 'string') id = entry['id']
+      else if (typeof entry['name'] === 'string') id = entry['name']
       if (id === undefined || !modelMatches(model, id)) continue
       const context = firstNumber(
         entry['contextWindow'],

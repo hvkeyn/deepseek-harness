@@ -8,7 +8,10 @@ interface ProbeRoute {
 
 function fakeFetch(routes: Record<string, ProbeRoute>, calls: string[] = []): typeof fetch {
   return async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    let url: string
+    if (typeof input === 'string') url = input
+    else if (input instanceof URL) url = input.toString()
+    else url = input.url
     calls.push(`${init?.method ?? 'GET'} ${url}`)
     const route = routes[url]
     if (route === undefined) return new Response('not found', { status: 404 })

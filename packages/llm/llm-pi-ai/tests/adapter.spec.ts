@@ -133,7 +133,10 @@ describe('PiAiAdapter provider routing', () => {
   it('detects a local model context window instead of using the fallback', async () => {
     const fetched: string[] = []
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      let url: string
+      if (typeof input === 'string') url = input
+      else if (input instanceof URL) url = input.toString()
+      else url = input.url
       fetched.push(url)
       if (url === 'http://127.0.0.1:11434/props') {
         return new Response(JSON.stringify({ default_generation_settings: { n_ctx: 4096 } }), { status: 200 })
