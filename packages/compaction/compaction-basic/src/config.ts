@@ -39,6 +39,34 @@ const DEFAULT_QUOTE_TOKENS = 32_768
 const DEFAULT_MIN_SUMMARY_TOKENS = 16_384
 const DEFAULT_SUMMARY_TOOL_RESULT_LIMITS = { thresholdChars: 2048, headChars: 1536, tailChars: 448 }
 
+/** Share of a small context window the default headroom keeps free. */
+const ADAPTIVE_HEADROOM_SHARE = 0.25
+
+/** Share of a small context window the default minimum summary output keeps. */
+const ADAPTIVE_MIN_SUMMARY_SHARE = 0.10
+
+/** Smallest adaptive summary minimum, so tiny windows still get a usable cap. */
+const MIN_ADAPTIVE_SUMMARY_TOKENS = 32
+
+/**
+ * Fit the minimum summary output to a small context window.
+ * @param minSummaryTokens - policy minimum output.
+ * @param contextWindow - summary model context window.
+ * @param availableSummaryTokens - summary output cap the window leaves at the trigger.
+ * @returns the minimum, reduced only when the policy keeps the service default
+ *   and the window leaves less than that default.
+ */
+export function adaptiveMinSummaryTokens(
+  minSummaryTokens: number,
+  contextWindow: number,
+  availableSummaryTokens: number,
+): number {
+  if (availableSummaryTokens >= minSummaryTokens || minSummaryTokens !== DEFAULT_MIN_SUMMARY_TOKENS) {
+    return minSummaryTokens
+  }
+  return Math.max(MIN_ADAPTIVE_SUMMARY_TOKENS, Math.floor(contextWindow * ADAPTIVE_MIN_SUMMARY_SHARE))
+}
+
 /**
  * Code-point length of `PRUNE_MARKER` in `dsh-compaction-tool-result-pruner`,
  * `'\n\n[... tool result middle pruned ...]\n\n'`: 35 characters of text between two pairs of line breaks.
@@ -239,11 +267,17 @@ export function resolveCompactSpec(
       + 'must be a non-negative integer',
     )
   }
-  const pressureBudgetTokens = contextWindow - policy.headroomTokens
+  // A default headroom larger than a quarter of the window would leave a small
+  // local model no usable pressure budget; scale only the service default so
+  // explicit policies keep their validation errors.
+  const headroomTokens = policy.headroomTokens === DEFAULT_HEADROOM_TOKENS
+    ? Math.min(policy.headroomTokens, Math.max(1, Math.floor(contextWindow * ADAPTIVE_HEADROOM_SHARE)))
+    : policy.headroomTokens
+  const pressureBudgetTokens = contextWindow - headroomTokens
   if (pressureBudgetTokens <= 0) {
     throw new TargetPressureConfigError(
       targetKey,
-      `compaction-basic: ${targetKey} keeps ${policy.headroomTokens} headroom tokens free `
+      `compaction-basic: ${targetKey} keeps ${headroomTokens} headroom tokens free `
       + `of its ${contextWindow}-token context window, leaving no pressure budget; reduce `
       + 'compaction headroomTokens or configure a larger adapter model contextWindow',
     )
@@ -252,14 +286,21 @@ export function resolveCompactSpec(
     contextWindow * policy.thresholdRatio,
     pressureBudgetTokens,
   ))
+  const minSummaryTokens = policy.summarizationProvider.length === 0
+    ? adaptiveMinSummaryTokens(
+      policy.minSummaryTokens,
+      contextWindow,
+      fittedOutputCap(policy.maxTokens, contextWindow, thresholdTokens),
+    )
+    : policy.minSummaryTokens
   if (policy.summarizationProvider.length === 0) {
     const summaryTokens = fittedOutputCap(policy.maxTokens, contextWindow, thresholdTokens)
-    if (summaryTokens < policy.minSummaryTokens) {
+    if (summaryTokens < minSummaryTokens) {
       throw new TargetPressureConfigError(
         targetKey,
         `compaction-basic: ${targetKey} compacts at ${thresholdTokens} tokens of its `
         + `${contextWindow}-token context window, which leaves a summary at most ${summaryTokens} `
-        + `output tokens, fewer than minSummaryTokens (${policy.minSummaryTokens}); raise `
+        + `output tokens, fewer than minSummaryTokens (${minSummaryTokens}); raise `
         + 'compaction headroomTokens, lower thresholdRatio, or lower minSummaryTokens',
       )
     }
@@ -302,7 +343,7 @@ export function resolveCompactSpec(
     summarizationProvider: policy.summarizationProvider,
     summarizationModel: policy.summarizationModel,
     maxTokens: policy.maxTokens,
-    minSummaryTokens: policy.minSummaryTokens,
+    minSummaryTokens,
     maxSummaryOmissions: policy.maxSummaryOmissions,
     summaryToolResultLimits: policy.summaryToolResultLimits,
     maxPressureFailures: policy.maxPressureFailures,

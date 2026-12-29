@@ -10,6 +10,7 @@ import type { SummarizationInput, SummaryResult } from '@deepseek-ai/dsh-compact
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
 import {
+  adaptiveMinSummaryTokens,
   resolveCompactSpec,
   resolveConfig,
   resolveQuoteTokens,
@@ -785,8 +786,20 @@ describe('compact configuration and defaults', () => {
     // A configured summarization model has its own window.
     expect(spec({ headroomTokens: 8_192, summarizationProvider: 'summary', summarizationModel: 'summary' }, 32_768))
       .toMatchObject({ thresholdTokens: 24_576 })
-    // The defaults fit every window they leave a pressure budget.
-    expect(spec({}, 32_769)).toMatchObject({ thresholdTokens: 1, minSummaryTokens: 16_384 })
+    // The default headroom scales down for a small window instead of disabling pressure compaction.
+    expect(spec({}, 32_769)).toMatchObject({ thresholdTokens: 24_577, minSummaryTokens: 3_276 })
+    expect(spec({}, 8_192)).toMatchObject({ thresholdTokens: 6_144, minSummaryTokens: 819 })
+    expect(spec({}, 4_096)).toMatchObject({ thresholdTokens: 3_072, minSummaryTokens: 409 })
+    // Explicit small-window policies keep their own validation failures.
+    expect(() => spec({ minSummaryTokens: 6_145 }, 32_768))
+      .toThrow(/fewer than minSummaryTokens \(6145\)/)
+  })
+
+  it('lowers only the default minimum summary output for a small window', () => {
+    expect(adaptiveMinSummaryTokens(16_384, 8_192, 1_536)).toBe(819)
+    expect(adaptiveMinSummaryTokens(16_384, 131_072, 24_576)).toBe(16_384)
+    expect(adaptiveMinSummaryTokens(8_192, 8_192, 1_536)).toBe(8_192)
+    expect(adaptiveMinSummaryTokens(16_384, 8_192, 16_384)).toBe(16_384)
   })
 
   it('inherits, clears, and replaces the summarization target as a pair', () => {

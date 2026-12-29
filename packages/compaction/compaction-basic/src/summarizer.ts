@@ -15,6 +15,7 @@ import type {
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { estimateContent, ROLE_OVERHEAD } from '@deepseek-ai/dsh-token-meter/estimate'
 import { fittedOutputCap, inputBudget } from './output-cap.ts'
+import { adaptiveMinSummaryTokens } from './config.ts'
 
 interface SummaryConfig {
   readonly summarizationProvider: string
@@ -197,11 +198,12 @@ export async function summarizeWithLlm(
   if (info.context !== undefined) {
     const { contextWindow } = info.context
     maxTokens = fittedOutputCap(config.maxTokens, contextWindow, input.inputTokens + INSTRUCTION_TOKENS)
-    if (maxTokens < config.minSummaryTokens) {
+    const minSummaryTokens = adaptiveMinSummaryTokens(config.minSummaryTokens, contextWindow, maxTokens)
+    if (maxTokens < minSummaryTokens) {
       throw new SummaryTooLargeError(
-        `summarization input of about ${input.inputTokens} tokens leaves fewer than ${config.minSummaryTokens} output tokens `
+        `summarization input of about ${input.inputTokens} tokens leaves fewer than ${minSummaryTokens} output tokens `
         + `in the ${contextWindow}-token context window of ${target.provider}/${target.model}`,
-        inputBudget(config.minSummaryTokens, contextWindow) - INSTRUCTION_TOKENS,
+        inputBudget(minSummaryTokens, contextWindow) - INSTRUCTION_TOKENS,
       )
     }
   }

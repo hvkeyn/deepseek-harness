@@ -85,6 +85,13 @@ export async function mockServer(script: {
     const chunks: Buffer[] = []
     request.on('data', (chunk: Buffer) => { chunks.push(chunk) })
     request.on('end', () => {
+      // Capability probes from local-route context detection are metadata reads,
+      // not scripted model turns; answer 404 without consuming a behavior.
+      if (request.headers['x-dsh-capability-probe'] === 'local-context') {
+        response.writeHead(404, { 'content-type': 'application/json' })
+        response.end('{}')
+        return
+      }
       const bytes = Buffer.concat(chunks)
       // Codex SSE requests use zstd compression when the host supports it.
       const body = (request.headers['content-encoding'] === 'zstd' ? zstdDecompressSync(bytes) : bytes).toString('utf8')

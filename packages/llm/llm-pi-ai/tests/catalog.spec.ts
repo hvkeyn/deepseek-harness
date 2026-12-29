@@ -181,6 +181,10 @@ describe('hand-declared providers', () => {
     // the model's capability and stops there.
     expect(resolved.get('acme-gateway')?.configuredMaxTokens.get('bare')).toBeUndefined()
     expect(resolved.get('acme-gateway')?.configuredMaxTokens.get('sized')).toBe(512)
+    // Only the models left on the default fallback are eligible for a local
+    // endpoint probe; an explicit entry or route default is honored as written.
+    expect(resolved.get('acme-gateway')?.fallbackContextModels).toEqual(new Set(['bare']))
+    expect(resolved.get('tuned-gateway')?.fallbackContextModels.size).toBe(0)
   })
 
   it('takes a model’s declared modalities, then the catalog’s, then the route’s', () => {

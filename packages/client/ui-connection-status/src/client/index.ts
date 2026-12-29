@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { ConnectionStatus } from './ConnectionStatus.tsx'
-import { en, ru, zh, type ConnectionStatusKey } from './locales.ts'
+import { de, en, es, fr, ja, pt, ru, zh, type ConnectionStatusKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -24,7 +24,7 @@ export const inject = ['slots', 'locale']
  * @param ctx - the browser plugin context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ru }), 'ui-connection-status: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { de, en, es, fr, ja, pt, ru, zh }), 'ui-connection-status: dictionaries')
   ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
     name: 'conversation.session.header.actions',
     id: 'connection-status',

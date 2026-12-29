@@ -128,11 +128,18 @@ const TOO_LARGE_FOR_CONTEXT = new RegExp(
 
 /** "Exceeds" wording is safe only when its object is explicitly the model context. */
 const EXCEEDS_MODEL_CONTEXT = new RegExp(
-  String.raw`\b(?:input|prompt|request|messages?)\b.{0,40}`
+  String.raw`\b(?:input|prompt|request|messages?|tokens)\b.{0,40}`
   + String.raw`\b(?:exceed(?:s|ed)?|overflows?|is\s+larger\s+than)\b.{0,40}`
-  + String.raw`\b(?:the\s+)?(?:model(?:'s)?\s+)?context(?:\s+(?:length|window))?\b`,
+  + String.raw`\b(?:(?:the|this)\s+)?(?:(?:available|allowed|maximum|max|model(?:'s)?)\s+)?`
+  + String.raw`context(?:\s+(?:length|window|size))?\b`,
   'i',
 )
+
+/** Local runtimes also name the bound as "context size" and prefix it with "exceeded". */
+const CONTEXT_CAPACITY_EXCEEDED = /\bcontext\s+(?:size|length|window)\s+(?:is\s+)?(?:exceeded|overflowed|too\s+(?:long|large))\b/i
+
+/** A prompt that is plainly too long names the same condition in short form. */
+const PROMPT_TOO_LONG = /\b(?:input|prompt|conversation)\s+(?:is\s+)?too\s+(?:long|large)\b/i
 
 /**
  * Recognize the context-overflow wording used by OpenAI-compatible providers
@@ -143,8 +150,10 @@ const EXCEEDS_MODEL_CONTEXT = new RegExp(
  */
 export function isContextWindowExceededError(detail: string): boolean {
   return STRUCTURED_CONTEXT_OVERFLOW.test(detail)
-    || /\b(?:maximum|max)(?:\s+(?:allowed|supported))?\s+context\s+(?:length|window)\b/i.test(detail)
+    || CONTEXT_CAPACITY_EXCEEDED.test(detail)
+    || /\b(?:maximum|max)(?:\s+(?:allowed|supported))?\s+context\s+(?:length|window|size)\b/i.test(detail)
     || TOO_LARGE_FOR_CONTEXT.test(detail)
+    || PROMPT_TOO_LONG.test(detail)
     || /\b(?:input|prompt|request)\s+(?:is\s+)?too\s+(?:long|large)\s+for\s+(?:this|the)\s+model\b/i.test(detail)
     || EXCEEDS_MODEL_CONTEXT.test(detail)
 }

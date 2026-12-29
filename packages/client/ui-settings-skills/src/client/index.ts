@@ -10,7 +10,7 @@ import { SkillsSettingsTab, type SkillsSettingsTabInjected } from './SkillsSetti
 import { SkillsPage } from './SkillsPage.tsx'
 import type { CatalogSnapshot } from './SkillCatalogSection.tsx'
 import { SkillsPanelIcon } from './SkillsPanelIcon.tsx'
-import { en, ru, zh, type SkillsLocaleKey } from './locales.ts'
+import { de, en, es, fr, ja, pt, ru, zh, type SkillsLocaleKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -36,7 +36,7 @@ async function unwrap<T>(
 
 /** Contribute the Skills tab to the Plugins settings section. */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ru }), 'ui-settings-skills: dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { de, en, es, fr, ja, pt, ru, zh }), 'ui-settings-skills: dictionaries')
   const t = ctx.locale.bind(NS)
 
   const language = (): 'ru' | 'zh' | 'en' => {

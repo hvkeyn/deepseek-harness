@@ -85,7 +85,7 @@ Each profile may set a `retryPolicy`; omission uses normal mode with five retrie
 | `models` | installed catalog | Replaces the route's catalog wholesale; each entry defaults from the installed model |
 | `modelOverrides` | none | Reshapes individual installed-catalog models without replacing the rest |
 | `compat` | catalog detection | Wire-compatibility switches for unrecognized endpoints |
-| `defaultContextWindow` | `1,000,000` | Capacity fallback for undescribed models |
+| `defaultContextWindow` | `1,000,000` | Capacity fallback for undescribed models; local routes probe the endpoint when a model uses this fallback |
 | `defaultMaxTokens` | `128,000` | Output-cap fallback for undescribed models |
 | `requestImagePixelBudget` | `4,194,304` | Total-pixel budget for each deterministic request image |
 | `requestImageMaxDimension` | Catalog limit for each dimension, or 2000 px if missing | Sets the maximum width and height of each request image to the same value |
@@ -134,6 +134,8 @@ A provider pi-ai ships a login for can be signed into through the harness author
 ### Resolve the model catalog
 
 A profile's `models` list replaces the route's installed catalog rather than extending it; each entry defaults its unset fields from the installed model of the same id, so narrowing a route to two models, correcting one capacity, or adding a model newer than the installed catalog are one-line edits. `modelOverrides` reshapes individual installed-catalog models without that cost — correct one model, keep the other thirty-seven — and is refused when set beside a `models` list, on a hand-declared route, or naming a model the catalog does not describe, because a silently unchanged model would be a typo someone hunts for later.
+
+Local routes whose models rely on the 1,000,000-token capacity fallback probe the serving endpoint when a model is resolved: Ollama's `/api/ps` and `/api/show`, llama.cpp's `/props`, LM Studio's `/api/v0/models`, and an OpenAI-compatible model listing. The smallest reported positive capacity wins and is cached per endpoint and model for ten minutes; an endpoint that answers none of them uses 8,192 tokens so compaction still triggers in time. A model `contextWindow`, a route `defaultContextWindow` other than the standard fallback, and every non-local route keep their configured capacity without probing.
 
 ### Run with reasoning and wire compatibility
 

@@ -126,9 +126,15 @@ describe('optional bundles', () => {
       }
     }
     // One top-level row per id: a duplicate declaration leaves the Loader with the last one, silently
-    // replacing the layer that declared the id first.
+    // replacing the layer that declared the id first. HVKeyn Edition ships the plugin market in the
+    // Web composition, so the optional market bundle intentionally redeclares those two rows.
+    const shippedMarketIds = name === '@deepseek-ai/dsh-experimental-plugin-market-bundle'
+      ? new Set(['plugin-market', 'ui-plugin-market'])
+      : new Set<string>()
     const topLevelIds = composed.flatMap(entry => typeof entry.id === 'string' ? [entry.id] : [])
-    expect(topLevelIds).toHaveLength(new Set(topLevelIds).size)
+    const unexpectedDuplicates = topLevelIds.filter((id, index) =>
+      topLevelIds.indexOf(id) !== index && !shippedMarketIds.has(id))
+    expect(unexpectedDuplicates).toEqual([])
     // A patch may address a row inside a group; each target keeps its shipped package identity.
     const shippedComposed = composeEntries([...shipped])
     for (const patch of patches) {

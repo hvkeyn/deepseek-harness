@@ -47,6 +47,7 @@ import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { requestImageTarget, toPiContext } from './context.ts'
 import { resolveImageRequestBudget } from './image-policy.ts'
+import { isLocalEndpoint, LOCAL_CONTEXT_WINDOW_FALLBACK, probeLocalContextWindow } from './local-context.ts'
 import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
 import { toStreamChunks } from './stream.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
@@ -62,6 +63,9 @@ const ANTHROPIC_TOOL_UPDATE_PLACEHOLDER: ToolSchema = {
   description: 'Reserved placeholder that keeps deferred tool loading active; never call this tool.',
   parameters: { type: 'object', properties: {} },
 }
+
+/** How long a probed local model capacity stays trusted before re-probing. */
+const LOCAL_CONTEXT_CACHE_TTL_MS = 10 * 60_000
 
 /** One resolution's frozen view: the profiles and the collection built from them. */
 interface PiAiSnapshot {
@@ -266,6 +270,10 @@ function requestHeaders(
  */
 export class PiAiAdapter extends LlmAdapter {
   private snapshot: PiAiSnapshot | undefined
+  /** Probed local context windows keyed by base URL and model id. */
+  private readonly localContextCache = new Map<string, { value: number; expiresAt: number }>()
+  /** In-flight local probes so concurrent model resolutions share one request burst. */
+  private readonly localContextPending = new Map<string, Promise<number>>()
 
   constructor(private readonly config: PiAiAdapterOptions) {
     super()
@@ -375,13 +383,98 @@ export class PiAiAdapter extends LlmAdapter {
     model: string,
     _signal?: AbortSignal,
   ): Promise<LlmResolvedModelInfo> {
-    return Promise.resolve().then(() => {
-      const snapshot = this.current()
-      return this.modelInfo(snapshot, provider, model)
+    return Promise.resolve().then(async () => {
+      const { snapshot, contextWindow } = await this.captureModelContext(provider, model)
+      return this.modelInfo(snapshot, provider, model, contextWindow)
     })
   }
 
-  private modelInfo(snapshot: PiAiSnapshot, provider: string, model: string): LlmResolvedModelInfo {
+  /**
+   * Capture the current snapshot and its effective context window for one model.
+   * @param provider - route key.
+   * @param model - model id.
+   * @returns the captured snapshot and effective context window.
+   */
+  private async captureModelContext(
+    provider: string,
+    model: string,
+  ): Promise<{ snapshot: PiAiSnapshot; contextWindow: number }> {
+    const snapshot = this.current()
+    const profile = this.profileOf(snapshot, provider)
+    const resolvedModel = this.modelOf(snapshot, provider, model)
+    const contextWindow = await this.contextWindowFor(profile, provider, resolvedModel)
+    return { snapshot, contextWindow }
+  }
+
+  /**
+   * Probe a local endpoint when the configured context window was only the
+   * route-wide fallback. Cloud routes and explicitly sized models stay untouched.
+   * @param profile - resolved route that owns the model.
+   * @param provider - route key.
+   * @param model - pi-ai model descriptor.
+   * @returns the effective model context window.
+   */
+  private async contextWindowFor(
+    profile: ResolvedPiAiProviderProfile,
+    provider: string,
+    model: Model<Api>,
+  ): Promise<number> {
+    if (!profile.fallbackContextModels.has(model.id)) return model.contextWindow
+    const baseURL = model.baseUrl
+    if (!isLocalEndpoint(baseURL)) return model.contextWindow
+    return this.localContextWindow(provider, profile, baseURL, model.id)
+  }
+
+  /**
+   * Read a local model capacity with a bounded cache and in-flight sharing.
+   * @param provider - route key.
+   * @param profile - resolved route.
+   * @param baseURL - local endpoint base URL.
+   * @param model - model id.
+   * @returns the detected capacity or the conservative local fallback.
+   */
+  private localContextWindow(
+    provider: string,
+    profile: ResolvedPiAiProviderProfile,
+    baseURL: string,
+    model: string,
+  ): Promise<number> {
+    const key = `${baseURL}\u0000${model}`
+    const cached = this.localContextCache.get(key)
+    if (cached !== undefined && cached.expiresAt > Date.now()) return Promise.resolve(cached.value)
+    const pending = this.localContextPending.get(key)
+    if (pending !== undefined) return pending
+    const task = (async (): Promise<number> => {
+      try {
+        let apiKey: string | undefined
+        try {
+          apiKey = await this.config.resolveApiKey(provider, profile)
+        } catch (error: unknown) {
+          void error /* a local probe can run without the route credential */
+        }
+        const detected = await probeLocalContextWindow({
+          baseURL,
+          model,
+          ...apiKey === undefined ? {} : { apiKey },
+          ...profile.headers === undefined ? {} : { headers: profile.headers },
+        })
+        const value = detected ?? LOCAL_CONTEXT_WINDOW_FALLBACK
+        this.localContextCache.set(key, { value, expiresAt: Date.now() + LOCAL_CONTEXT_CACHE_TTL_MS })
+        return value
+      } finally {
+        this.localContextPending.delete(key)
+      }
+    })()
+    this.localContextPending.set(key, task)
+    return task
+  }
+
+  private modelInfo(
+    snapshot: PiAiSnapshot,
+    provider: string,
+    model: string,
+    contextWindow?: number,
+  ): LlmResolvedModelInfo {
     const profile = this.profileOf(snapshot, provider)
     const resolvedModel = this.modelOf(snapshot, provider, model)
     // A configured level this model cannot take describes as no default, so
@@ -397,7 +490,7 @@ export class PiAiAdapter extends LlmAdapter {
       id: model,
       name: resolvedModel.name,
       inputModalities: [...resolvedModel.input],
-      context: { contextWindow: resolvedModel.contextWindow },
+      context: { contextWindow: contextWindow ?? resolvedModel.contextWindow },
       ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
       ...reasoningInfo(resolvedModel, defaultLevel),
       ...conversationUpdates(resolvedModel),
@@ -405,10 +498,12 @@ export class PiAiAdapter extends LlmAdapter {
   }
 
   override prepareCall(provider: string, model: string, _signal?: AbortSignal): Promise<PreparedAdapterCall> {
-    const snapshot = this.current()
-    return Promise.resolve({
-      model: this.modelInfo(snapshot, provider, model),
-      stream: options => this.streamWithSnapshot(options, snapshot),
+    return Promise.resolve().then(async () => {
+      const { snapshot, contextWindow } = await this.captureModelContext(provider, model)
+      return {
+        model: this.modelInfo(snapshot, provider, model, contextWindow),
+        stream: options => this.streamWithSnapshot(options, snapshot, contextWindow),
+      }
     })
   }
 
@@ -419,6 +514,7 @@ export class PiAiAdapter extends LlmAdapter {
   private async * streamWithSnapshot(
     options: GenerateOptions,
     snapshot: PiAiSnapshot,
+    resolvedContextWindow?: number,
   ): AsyncIterable<StreamChunk> {
     if (options.stop !== undefined) {
       throw new LlmError('llm-pi-ai does not support GenerateOptions.stop', 'UNSUPPORTED_OPTION')
@@ -430,6 +526,7 @@ export class PiAiAdapter extends LlmAdapter {
     // the one it started with and the next call picks up the new one.
     const profile = this.profileOf(snapshot, options.provider)
     const model = this.modelOf(snapshot, options.provider, options.model)
+    const contextWindow = resolvedContextWindow ?? await this.contextWindowFor(profile, options.provider, model)
     const updates = conversationUpdates(model)
     // pi-ai collapses Anthropic tool updates without an initially active declaration.
     const tools = options.tools ?? []
@@ -493,7 +590,7 @@ export class PiAiAdapter extends LlmAdapter {
         signal: watchdog.signal,
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
       })
-      const chunks = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest, () => lastResponse)
+      const chunks = toStreamChunks(events, contextWindow, options.signal, model.id, digest, () => lastResponse)
       const iterator = chunks[Symbol.asyncIterator]()
       let exhausted = false
       try {
