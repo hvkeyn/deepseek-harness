@@ -243,6 +243,58 @@ async function probeLmStudio(
   return undefined
 }
 
+/** Split one loaded context across the server's parallel request slots. */
+function perRequestContext(context: number | undefined, parallel: number | undefined): number | undefined {
+  if (context === undefined) return undefined
+  if (parallel === undefined || parallel <= 1) return context
+  return Math.max(1, Math.floor(context / parallel))
+}
+
+/**
+ * Probe LM Studio's v1 model listing for the effective per-request context.
+ * A shared context length is divided by the loaded instance's parallel slot count.
+ */
+async function probeLmStudioV1(
+  root: string,
+  model: string,
+  headers: Record<string, string>,
+  fetcher: typeof fetch,
+): Promise<number | undefined> {
+  const body = await readJson(fetcher, `${root}/api/v1/models`, { headers })
+  if (!isRecord(body) || !Array.isArray(body['models'])) return undefined
+  let found: number | undefined
+  for (const entry of body['models']) {
+    if (!isRecord(entry)) continue
+    let id: string | undefined
+    if (typeof entry['key'] === 'string') id = entry['key']
+    else if (typeof entry['id'] === 'string') id = entry['id']
+    else if (typeof entry['name'] === 'string') id = entry['name']
+    if (id === undefined || !modelMatches(model, id)) continue
+    const instances = entry['loaded_instances']
+    if (!Array.isArray(instances)) {
+      const context = perRequestContext(
+        firstNumber(entry['max_context_length'], entry['context_length']),
+        firstNumber(entry['parallel']),
+      )
+      if (context !== undefined && (found === undefined || context < found)) found = context
+      continue
+    }
+    for (const instance of instances) {
+      if (!isRecord(instance)) continue
+      const context = perRequestContext(
+        firstNumber(
+          numberAt(instance, ['config', 'context_length']),
+          numberAt(instance, ['config', 'max_context_length']),
+          instance['context_length'],
+        ),
+        firstNumber(numberAt(instance, ['config', 'parallel']), instance['parallel'], entry['parallel']),
+      )
+      if (context !== undefined && (found === undefined || context < found)) found = context
+    }
+  }
+  return found
+}
+
 /** Probe the OpenAI-compatible model listing for capacity fields disclosed by gateways. */
 async function probeOpenAiModels(
   base: string,
@@ -304,6 +356,7 @@ export async function probeLocalContextWindow(options: LocalContextProbeOptions)
     probeOllamaShow(root, options.model, headers, fetcher),
     probeLlamaProps(root, headers, fetcher),
     probeLmStudio(root, options.model, headers, fetcher),
+    probeLmStudioV1(root, options.model, headers, fetcher),
     probeOpenAiModels(base, root, options.model, headers, fetcher),
   ])).filter((value): value is number => value !== undefined)
   return found.length === 0 ? undefined : Math.min(...found)

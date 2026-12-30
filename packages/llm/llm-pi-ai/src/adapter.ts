@@ -271,9 +271,9 @@ function requestHeaders(
 export class PiAiAdapter extends LlmAdapter {
   private snapshot: PiAiSnapshot | undefined
   /** Probed local context windows keyed by base URL and model id. */
-  private readonly localContextCache = new Map<string, { value: number; expiresAt: number }>()
+  private readonly localContextCache = new Map<string, { value: number | undefined; expiresAt: number }>()
   /** In-flight local probes so concurrent model resolutions share one request burst. */
-  private readonly localContextPending = new Map<string, Promise<number>>()
+  private readonly localContextPending = new Map<string, Promise<number | undefined>>()
 
   constructor(private readonly config: PiAiAdapterOptions) {
     super()
@@ -407,8 +407,9 @@ export class PiAiAdapter extends LlmAdapter {
   }
 
   /**
-   * Probe a local endpoint when the configured context window was only the
-   * route-wide fallback. Cloud routes and explicitly sized models stay untouched.
+   * Probe a local endpoint and never exceed its reported per-request capacity.
+   * Cloud routes stay untouched; an explicit local size remains the ceiling
+   * when the server reports no smaller capacity or cannot be probed.
    * @param profile - resolved route that owns the model.
    * @param provider - route key.
    * @param model - pi-ai model descriptor.
@@ -419,10 +420,14 @@ export class PiAiAdapter extends LlmAdapter {
     provider: string,
     model: Model<Api>,
   ): Promise<number> {
-    if (!profile.fallbackContextModels.has(model.id)) return model.contextWindow
     const baseURL = model.baseUrl
     if (!isLocalEndpoint(baseURL)) return model.contextWindow
-    return this.localContextWindow(provider, profile, baseURL, model.id)
+    const detected = await this.localContextWindow(provider, profile, baseURL, model.id)
+    if (detected === undefined) {
+      return profile.fallbackContextModels.has(model.id) ? LOCAL_CONTEXT_WINDOW_FALLBACK : model.contextWindow
+    }
+    if (profile.fallbackContextModels.has(model.id)) return detected
+    return Math.min(model.contextWindow, detected)
   }
 
   /**
@@ -431,20 +436,20 @@ export class PiAiAdapter extends LlmAdapter {
    * @param profile - resolved route.
    * @param baseURL - local endpoint base URL.
    * @param model - model id.
-   * @returns the detected capacity or the conservative local fallback.
+   * @returns the detected per-request capacity, or undefined when no probe reports one.
    */
   private localContextWindow(
     provider: string,
     profile: ResolvedPiAiProviderProfile,
     baseURL: string,
     model: string,
-  ): Promise<number> {
+  ): Promise<number | undefined> {
     const key = `${baseURL}\u0000${model}`
     const cached = this.localContextCache.get(key)
     if (cached !== undefined && cached.expiresAt > Date.now()) return Promise.resolve(cached.value)
     const pending = this.localContextPending.get(key)
     if (pending !== undefined) return pending
-    const task = (async (): Promise<number> => {
+    const task = (async (): Promise<number | undefined> => {
       try {
         let apiKey: string | undefined
         try {
@@ -458,9 +463,8 @@ export class PiAiAdapter extends LlmAdapter {
           ...apiKey === undefined ? {} : { apiKey },
           ...profile.headers === undefined ? {} : { headers: profile.headers },
         })
-        const value = detected ?? LOCAL_CONTEXT_WINDOW_FALLBACK
-        this.localContextCache.set(key, { value, expiresAt: Date.now() + LOCAL_CONTEXT_CACHE_TTL_MS })
-        return value
+        this.localContextCache.set(key, { value: detected, expiresAt: Date.now() + LOCAL_CONTEXT_CACHE_TTL_MS })
+        return detected
       } finally {
         this.localContextPending.delete(key)
       }
@@ -491,6 +495,7 @@ export class PiAiAdapter extends LlmAdapter {
       name: resolvedModel.name,
       inputModalities: [...resolvedModel.input],
       context: { contextWindow },
+      ...isLocalEndpoint(resolvedModel.baseUrl) ? { localEndpoint: true } : {},
       ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
       ...reasoningInfo(resolvedModel, defaultLevel),
       ...conversationUpdates(resolvedModel),

@@ -464,6 +464,8 @@ export type ToolUpdate = 'in-history' | 'addition-only'
 export interface LlmResolvedModelInfo extends LlmModelInfo {
   /** Provider-owned context capacity when known. */
   context?: LlmModelContext
+  /** True when the route serves a model on this host or a private network; absent for remote routes. */
+  localEndpoint?: boolean
   /** Adapter-configured per-request output cap materialized when callers omit one. */
   defaultMaxTokens?: number
   /** Adapter-owned selectable reasoning levels when exposed. */

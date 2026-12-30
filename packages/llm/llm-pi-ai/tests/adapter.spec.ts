@@ -156,6 +156,7 @@ describe('PiAiAdapter provider routing', () => {
       })
       const info = await adapter.resolveModel('local', 'llama3')
       expect(info.context).toEqual({ contextWindow: 4096 })
+      expect(info.localEndpoint).toBe(true)
       expect(fetched).toContain('http://127.0.0.1:11434/props')
       expect(headersSeen.some(headers => headers.get('x-route') === 'local')).toBe(true)
     } finally {
@@ -186,15 +187,15 @@ describe('PiAiAdapter provider routing', () => {
       const [one, two] = await Promise.all([first, second])
       expect(one.context).toEqual({ contextWindow: 2048 })
       expect(two.context).toEqual({ contextWindow: 2048 })
-      expect(probes).toBe(5)
+      expect(probes).toBe(6)
       const cached = await adapter.resolveModel('local', 'llama3')
       expect(cached.context).toEqual({ contextWindow: 2048 })
-      expect(probes).toBe(5)
+      expect(probes).toBe(6)
       probes = 0
       const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60_000)
       try {
         expect((await adapter.resolveModel('local', 'llama3')).context).toEqual({ contextWindow: 2048 })
-        expect(probes).toBe(5)
+        expect(probes).toBe(6)
       } finally {
         now.mockRestore()
       }
@@ -238,17 +239,31 @@ describe('PiAiAdapter provider routing', () => {
       const adapter = adapterOf({
         remote: { api: 'openai-completions', baseURL: 'https://gateway.test/v1', models: [{ id: 'bare' }] },
       })
-      expect((await adapter.resolveModel('remote', 'bare')).context).toEqual({ contextWindow: 1_000_000 })
+      const info = await adapter.resolveModel('remote', 'bare')
+      expect(info.context).toEqual({ contextWindow: 1_000_000 })
+      expect(info).not.toHaveProperty('localEndpoint')
       expect(probed).toBe(false)
     } finally {
       vi.unstubAllGlobals()
     }
   })
 
-  it('keeps an explicit context window and does not probe it', async () => {
+  it('caps an explicit local context window at the reported per-request capacity', async () => {
     let probed = false
-    vi.stubGlobal('fetch', async () => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
       probed = true
+      let url: string
+      if (typeof input === 'string') url = input
+      else if (input instanceof URL) url = input.toString()
+      else url = input.url
+      if (url === 'http://127.0.0.1:11434/api/v1/models') {
+        return new Response(JSON.stringify({
+          models: [{
+            key: 'llama3',
+            loaded_instances: [{ config: { context_length: 32_768, parallel: 2 } }],
+          }],
+        }), { status: 200 })
+      }
       return new Response('not found', { status: 404 })
     })
     try {
@@ -259,8 +274,25 @@ describe('PiAiAdapter provider routing', () => {
           models: [{ id: 'llama3', contextWindow: 32_768 }],
         },
       })
-      expect((await adapter.resolveModel('local', 'llama3')).context).toEqual({ contextWindow: 32_768 })
-      expect(probed).toBe(false)
+      const info = await adapter.resolveModel('local', 'llama3')
+      expect(info.context).toEqual({ contextWindow: 16_384 })
+      expect(info.localEndpoint).toBe(true)
+      expect(probed).toBe(true)
+
+      vi.stubGlobal('fetch', async () => {
+        probed = true
+        return new Response('not found', { status: 404 })
+      })
+      probed = false
+      const unreported = adapterOf({
+        local: {
+          api: 'openai-completions',
+          baseURL: 'http://127.0.0.1:11434/v1',
+          models: [{ id: 'llama3', contextWindow: 32_768 }],
+        },
+      })
+      expect((await unreported.resolveModel('local', 'llama3')).context).toEqual({ contextWindow: 32_768 })
+      expect(probed).toBe(true)
     } finally {
       vi.unstubAllGlobals()
     }

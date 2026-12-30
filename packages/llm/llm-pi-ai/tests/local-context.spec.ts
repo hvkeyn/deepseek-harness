@@ -315,6 +315,83 @@ describe('probeLocalContextWindow', () => {
     })).toBeUndefined()
   })
 
+  it('splits an LM Studio v1 context across parallel request slots', async () => {
+    const fetch = fakeFetch({
+      'http://localhost:1234/api/v1/models': {
+        body: {
+          models: [{
+            key: 'qwen2.5-7b',
+            loaded_instances: [{ config: { context_length: 65_536, parallel: 2 } }],
+          }],
+        },
+      },
+    })
+    expect(await probeLocalContextWindow({
+      baseURL: 'http://localhost:1234/v1',
+      model: 'qwen2.5-7b',
+      fetch,
+    })).toBe(32_768)
+  })
+
+  it('uses the smallest valid LM Studio v1 instance and ignores malformed entries', async () => {
+    const fetch = fakeFetch({
+      'http://localhost:1234/api/v1/models': {
+        body: {
+          models: [
+            null,
+            {},
+            { key: 'other', loaded_instances: [{ config: { context_length: 4096 } }] },
+            {
+              id: 'qwen2.5-7b',
+              loaded_instances: [
+                null,
+                { config: {} },
+                { config: { context_length: 16_384, parallel: 1 } },
+                { config: { max_context_length: 8192, parallel: 4 } },
+                { context_length: 20_000 },
+              ],
+            },
+            { name: 'qwen2.5-7b', loaded_instances: 'broken', parallel: 3 },
+            { name: 'qwen2.5-7b', loaded_instances: 'broken', max_context_length: 12_288, parallel: 3 },
+            { name: 'qwen2.5-7b', max_context_length: 65_536 },
+            { name: 'qwen2.5-7b', context_length: 9000, parallel: 0 },
+          ],
+        },
+      },
+    })
+    expect(await probeLocalContextWindow({
+      baseURL: 'http://localhost:1234/v1',
+      model: 'qwen2.5-7b',
+      fetch,
+    })).toBe(2048)
+  })
+
+  it('ignores malformed LM Studio v1 listings', async () => {
+    const notArray = fakeFetch({
+      'http://localhost:1234/api/v1/models': { body: { models: { key: 'qwen2.5-7b' } } },
+    })
+    expect(await probeLocalContextWindow({
+      baseURL: 'http://localhost:1234/v1',
+      model: 'qwen2.5-7b',
+      fetch: notArray,
+    })).toBeUndefined()
+  })
+
+  it('reads a top-level LM Studio v1 context when the entry has no loaded instances', async () => {
+    const fetch = fakeFetch({
+      'http://localhost:1234/api/v1/models': {
+        body: {
+          models: [{ key: 'qwen2.5-7b', loaded_instances: null, max_context_length: 8192 }],
+        },
+      },
+    })
+    expect(await probeLocalContextWindow({
+      baseURL: 'http://localhost:1234/v1',
+      model: 'qwen2.5-7b',
+      fetch,
+    })).toBe(8192)
+  })
+
   it('matches model names with latest and tag suffixes', async () => {
     const latestCandidate = fakeFetch({
       'http://localhost:1234/api/v0/models': { body: { data: [{ id: 'qwen2.5-7b:latest', max_context_length: 4096 }] } },

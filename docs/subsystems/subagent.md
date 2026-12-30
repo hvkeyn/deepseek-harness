@@ -653,6 +653,23 @@ Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/suba
 
 ### `subagent/*` events
 
+<a id="subagentenabled-changed--emit"></a>
+
+#### `subagent/enabled-changed` — emit
+
+The Host's `subagent` settings section changed whether Subagents are enabled.
+
+```ts cordis-catalog
+/**
+ * The Host's `subagent` settings section changed whether Subagents are enabled.
+ * @param enabled - whether new Subagent activations are permitted.
+ * @mode emit
+ */
+'subagent/enabled-changed'(enabled: boolean): void
+```
+
+Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
 <a id="subagentend--emit"></a>
 
 #### `subagent/end` — emit

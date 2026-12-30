@@ -26,7 +26,13 @@ import { SessionSeq, type Session, type SessionEvent } from '@deepseek-ai/dsh-se
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { recentMessages } from './recent-messages.ts'
 import type { FileText } from './recent-messages.ts'
-import { frameSummary, OMISSION_NOTE, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from './summarizer.ts'
+import {
+  frameSummary,
+  OMISSION_NOTE,
+  OMISSION_NOTE_TOKENS,
+  SummaryTooLargeError,
+  SummaryTruncatedError,
+} from './summarizer.ts'
 import type { SummarizationInput, SummaryResult } from './summarizer.ts'
 import type { ToolResultLimits } from './types.ts'
 interface RegionDependencies {
@@ -90,6 +96,8 @@ interface CompactionTransactionOptions {
   readonly includeFailedToolCalls: boolean
   /** Checkpoint price at which the next request reaches the pressure threshold, when one applies. */
   readonly checkpointLimitTokens?: number
+  /** Whether the conversation route is a local model server that receives weak-local pressure defaults. */
+  readonly localEndpoint?: boolean
   /** Most times one summary step may drop its oldest messages after an input rejection; `0` never drops. */
   readonly maxSummaryOmissions: number
   /** Budgets for long tool arguments and results in the quote, and for the one resend that cuts long tool results in the request. */
@@ -603,10 +611,22 @@ async function summarizeCompaction(
   let toolResultLimits: ToolResultLimits | undefined = options.toolResultLimits
   let omissionsLeft = options.maxSummaryOmissions
   let summaryResult: SummaryResult
+  let summaryInputLimit: number | undefined
+  if (options.localEndpoint === true && options.checkpointLimitTokens !== undefined) {
+    const framingTokens = dependencies.meter.estimateMessage(createUserMessage({
+      content: frameSummary([], undefined, options),
+      source: compactCheckpointSource(compactionId, options.sourceCommandId),
+    }))
+    const marginTokens = Math.max(16, Math.floor(options.checkpointLimitTokens * 0.05))
+    summaryInputLimit = Math.max(1, options.checkpointLimitTokens - framingTokens - marginTokens)
+  }
   for (;;) {
     signal?.throwIfAborted()
     try {
-      summaryResult = await dependencies.summarize(prepared.input, agent, signal)
+      const summaryInput = summaryInputLimit === undefined
+        ? prepared.input
+        : { ...prepared.input, maxOutputTokens: summaryInputLimit }
+      summaryResult = await dependencies.summarize(summaryInput, agent, signal)
       break
     } catch (error: unknown) {
       if (signal?.aborted === true) throw error
@@ -616,7 +636,9 @@ async function summarizeCompaction(
           validateSurfaceRegion(agent.session, prepared.start, prepared.end), prepared)
         continue
       }
+      const truncated = options.localEndpoint === true && error instanceof SummaryTruncatedError
       const limitTokens = inputLimit(error, prepared)
+        ?? (truncated ? Math.max(0, Math.floor(prepared.input.inputTokens * 0.75)) : undefined)
       if (limitTokens === undefined) throw error
       let smaller: PreparedCompaction | undefined
       if (toolResultLimits !== undefined) {
@@ -670,6 +692,13 @@ async function summarizeCompaction(
         framedSummaryTokenCount = shortenedTokenCount
       }
     }
+  }
+  if (options.localEndpoint === true && options.checkpointLimitTokens !== undefined
+    && framedSummaryTokenCount >= options.checkpointLimitTokens) {
+    throw new Error(
+      'summary checkpoint is not below the local pressure limit '
+      + `(${framedSummaryTokenCount} estimated tokens >= ${options.checkpointLimitTokens})`,
+    )
   }
   if (framedSummaryTokenCount >= prepared.shadowedRouteTokenCount) {
     throw new Error(

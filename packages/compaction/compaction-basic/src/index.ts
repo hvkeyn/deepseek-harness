@@ -436,10 +436,12 @@ export class BasicCompactionEngine extends CompactionEngine {
         + 'configure contextWindow on that adapter model',
       )
     }
+    const localEndpoint = info.localEndpoint === true
     const spec = resolveCompactSpec(
       policy,
       info.context.contextWindow,
       reservedCompletionTokens(header, info.defaultMaxTokens),
+      localEndpoint,
     )
     if (measurement.totalTokens < spec.thresholdTokens) return null
 
@@ -451,6 +453,11 @@ export class BasicCompactionEngine extends CompactionEngine {
         + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
       )
     }
+    let checkpointLimitTokens = spec.thresholdTokens - (measurement.totalTokens - range.tokens)
+    if (localEndpoint && checkpointLimitTokens > 0) {
+      const cooldownTokens = Math.max(64, Math.min(1_024, Math.floor(checkpointLimitTokens * 0.1)))
+      checkpointLimitTokens = Math.max(1, checkpointLimitTokens - cooldownTokens)
+    }
     const result = await this.compactRange(
       range.start,
       range.end,
@@ -461,7 +468,8 @@ export class BasicCompactionEngine extends CompactionEngine {
         quoteTokens: spec.quoteTokens,
         quoteBeforeSummary: spec.quoteBeforeSummary,
         includeFailedToolCalls: spec.includeFailedToolCalls,
-        checkpointLimitTokens: spec.thresholdTokens - (measurement.totalTokens - range.tokens),
+        checkpointLimitTokens,
+        localEndpoint,
         maxSummaryOmissions: spec.maxSummaryOmissions,
         toolResultLimits: spec.summaryToolResultLimits,
       },

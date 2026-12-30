@@ -5,12 +5,18 @@ import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
 import { selectCompactableRange } from '@deepseek-ai/dsh-compaction-basic/src/region.ts'
 import { answeredRouteProjectionDefinition } from '@deepseek-ai/dsh-compaction-basic/src/answered-route.ts'
-import { frameSummary, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
+import {
+  frameSummary,
+  OMISSION_NOTE_TOKENS,
+  SummaryTooLargeError,
+  SummaryTruncatedError,
+} from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
 import type { SummarizationInput, SummaryResult } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
 import {
   adaptiveMinSummaryTokens,
+  localSummaryCap,
   resolveCompactSpec,
   resolveConfig,
   resolveQuoteTokens,
@@ -51,18 +57,32 @@ declare module '@deepseek-ai/dsh-llm/types' {
 const SIGNAL = new AbortController().signal
 const MODEL = 'test-model'
 
+/** Model metadata shared by the test context and scripted adapters. */
+function contextModelInfo(
+  provider: string,
+  model: string,
+  contextWindow: number,
+  localEndpoint: boolean,
+): LlmResolvedModelInfo {
+  return {
+    provider,
+    id: model,
+    name: model,
+    context: { contextWindow },
+    ...localEndpoint ? { localEndpoint: true } : {},
+  }
+}
+
 class ContextAdapter extends LlmAdapter {
-  constructor(private readonly contextWindow: number) {
+  constructor(
+    private readonly contextWindow: number,
+    private readonly localEndpoint = false,
+  ) {
     super()
   }
 
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    return Promise.resolve({
-      provider,
-      id: model,
-      name: model,
-      context: { contextWindow: this.contextWindow },
-    })
+    return Promise.resolve(contextModelInfo(provider, model, this.contextWindow, this.localEndpoint))
   }
 
   override async * stream(): AsyncIterable<StreamChunk> {
@@ -90,7 +110,7 @@ class RoutedContextAdapter extends LlmAdapter {
   }
 }
 
-function createContext(contextWindow = 1_000): Context {
+function createContext(contextWindow = 1_000, localEndpoint = false): Context {
   const ctx = new Context()
   void new LlmRuntime(ctx)
   // The registry is a required injection of TokenMeter (its three
@@ -99,7 +119,7 @@ function createContext(contextWindow = 1_000): Context {
   new SessionStore(ctx)
   new SessionProjectionRegistry(ctx)
   void new TokenMeter(ctx)
-  ctx.llm.registerAdapter([MODEL, 'actual', 'unlisted-provider'], new ContextAdapter(contextWindow))
+  ctx.llm.registerAdapter([MODEL, 'actual', 'unlisted-provider'], new ContextAdapter(contextWindow, localEndpoint))
   return ctx
 }
 
@@ -321,6 +341,26 @@ class TestCompactionEngine extends BasicCompactionEngine {
       maxTokens: 123,
       ...this.usage === undefined ? {} : { usage: this.usage },
     }
+  }
+}
+
+/** Test engine that fails a fixed number of summary attempts with a truncated output. */
+class RetryCompactionEngine extends TestCompactionEngine {
+  constructor(ctx: Context, config: BasicCompactionConfig, private failures: number) {
+    super(ctx, config)
+  }
+
+  override async summarize(
+    input: SummarizationInput,
+    owner: Agent,
+    signal?: AbortSignal,
+  ) {
+    if (this.failures > 0) {
+      this.failures -= 1
+      this.calls.push({ input, signal })
+      throw new SummaryTruncatedError()
+    }
+    return super.summarize(input, owner, signal)
   }
 }
 
@@ -802,6 +842,70 @@ describe('compact configuration and defaults', () => {
     expect(adaptiveMinSummaryTokens(16_384, 8_192, 16_384)).toBe(16_384)
   })
 
+  it('bounds weak-local summary caps and clamps the local summary minimum to the room left', () => {
+    expect(localSummaryCap(1_024)).toBe(512)
+    expect(localSummaryCap(8_192)).toBe(2_048)
+    expect(localSummaryCap(32_768)).toBe(8_192)
+    expect(localSummaryCap(131_072)).toBe(16_384)
+    expect(adaptiveMinSummaryTokens(16_384, 8_192, 1_536, true)).toBe(1_536)
+    expect(adaptiveMinSummaryTokens(16_384, 8_192, 1, true)).toBe(32)
+    expect(adaptiveMinSummaryTokens(64, 8_192, 1_536, true)).toBe(64)
+  })
+
+  it('scales local pressure, tail retention, and summary budgets to the detected window', () => {
+    const target = { provider: MODEL, model: MODEL }
+    const local = (config: BasicCompactionConfig, window: number, reserved = 0) => (
+      resolveCompactSpec(resolveTargetPolicy(resolveConfig(config), target), window, reserved, true)
+    )
+
+    expect(local({}, 32_768, 16_384)).toMatchObject({
+      thresholdTokens: 24_576,
+      retainTail: true,
+      retainTokens: 6_553,
+      maxTokens: 8_192,
+      minSummaryTokens: 6_144,
+    })
+    // The profile values tuned for a 64K window still fit when the server reports a 32K slot.
+    expect(local({
+      thresholdRatio: 0.8,
+      headroomTokens: 4_096,
+      maxTokens: 16_384,
+      minSummaryTokens: 8_192,
+      retainTail: true,
+      retainTokens: 8_192,
+    }, 32_768, 16_384)).toMatchObject({
+      thresholdTokens: 24_576,
+      retainTail: true,
+      retainTokens: 8_192,
+      maxTokens: 8_192,
+      minSummaryTokens: 6_144,
+    })
+    // Local routes keep a tail even when the merged policy defaults to quoting and oversized values are clamped.
+    expect(local({
+      thresholdRatio: 0.8,
+      headroomTokens: 4_096,
+      maxTokens: 16_384,
+      minSummaryTokens: 16_000,
+      retainTail: false,
+      retainTokens: 99_999,
+    }, 32_768, 16_384)).toMatchObject({
+      thresholdTokens: 24_576,
+      retainTail: true,
+      retainTokens: 24_575,
+      maxTokens: 8_192,
+      minSummaryTokens: 6_144,
+    })
+    expect(local({}, 8_192, 2_048)).toMatchObject({
+      thresholdTokens: 6_144,
+      retainTail: true,
+      retainTokens: 1_638,
+      maxTokens: 2_048,
+      minSummaryTokens: 1_536,
+    })
+    expect(() => local({ headroomTokens: 0, maxTokens: 512, thresholdRatio: 1 }, 512))
+      .toThrow(/fewer than minSummaryTokens \(32\)/)
+  })
+
   it('inherits, clears, and replaces the summarization target as a pair', () => {
     const config = resolveConfig({
       summarizationProvider: 'default-provider',
@@ -1132,6 +1236,73 @@ describe('pressure measurement and retention', () => {
       reason: 'change',
     })
     await expect(compactIfNeeded(compact, session)).resolves.toBeNull()
+  })
+
+  it('applies weak-local tail retention and caps summary output on pressure compaction', async () => {
+    const ctx = createContext(4_000, true)
+    onTestFinished(() => ctx.fiber.dispose())
+    const compact = service({ ...compactConfig, thresholdRatio: 0.5 }, ctx)
+    const session = await conversation(ctx, 30)
+    const before = [...session.surface.nodes]
+
+    const result = await compact.compactIfNeeded(agent(session, MODEL), 'pressure', SIGNAL)
+
+    expect(result).not.toBeNull()
+    expect(session.surface.nodes.at(-1)).toBe(before.at(-1))
+    expect(session.deriveMessages().some(message => message.source.kind === 'compact-checkpoint')).toBe(true)
+    const call = compact.calls.at(-1)
+    expect(call?.input.maxOutputTokens).toBeGreaterThan(0)
+    expect(call?.input.maxOutputTokens).toBeLessThan(8_192)
+  })
+
+  it('retries a truncated local summary with less input instead of committing it', async () => {
+    const ctx = createContext(4_000, true)
+    onTestFinished(() => ctx.fiber.dispose())
+    const compact = new RetryCompactionEngine(ctx, { ...compactConfig, thresholdRatio: 0.5 }, 1)
+    const session = await conversation(ctx, 30)
+
+    const result = await compact.compactIfNeeded(agent(session, MODEL), 'pressure', SIGNAL)
+
+    expect(result).not.toBeNull()
+    expect(compact.calls).toHaveLength(2)
+    expect(compact.calls[1]?.input.inputTokens).toBeLessThan(compact.calls[0]?.input.inputTokens ?? 0)
+    expect(compact.calls[1]?.input.maxOutputTokens).toBe(compact.calls[0]?.input.maxOutputTokens)
+  })
+
+  it('leaves the surface untouched when a truncated local summary cannot retry', async () => {
+    const ctx = createContext(4_000, true)
+    onTestFinished(() => ctx.fiber.dispose())
+    const compact = new RetryCompactionEngine(ctx, {
+      ...compactConfig,
+      thresholdRatio: 0.5,
+      maxSummaryOmissions: 0,
+    }, 1)
+    const session = await conversation(ctx, 30)
+    const before = [...session.surface.nodes]
+    const generation = session.surface.replaceGeneration
+
+    await expect(compact.compactIfNeeded(agent(session, MODEL), 'pressure', SIGNAL))
+      .rejects.toThrow(/token cap/)
+
+    expect(compact.calls).toHaveLength(1)
+    expect(session.surface.nodes).toEqual(before)
+    expect(session.surface.replaceGeneration).toBe(generation)
+  })
+
+  it('refuses to commit a local checkpoint above the pressure limit', async () => {
+    const ctx = createContext(4_000, true)
+    onTestFinished(() => ctx.fiber.dispose())
+    const compact = service({ ...compactConfig, thresholdRatio: 0.5 }, ctx)
+    compact.summary = [{ type: 'text', text: 'large summary '.repeat(500) }]
+    const session = await conversation(ctx, 30)
+    const before = [...session.surface.nodes]
+    const generation = session.surface.replaceGeneration
+
+    await expect(compact.compactIfNeeded(agent(session, MODEL), 'pressure', SIGNAL))
+      .rejects.toThrow(/local pressure limit/)
+
+    expect(session.surface.nodes).toEqual(before)
+    expect(session.surface.replaceGeneration).toBe(generation)
   })
 
   it('reads the reserve for a tail ratio from the envelope, then from the adapter request cap', async () => {
@@ -2702,9 +2873,10 @@ class ScriptedAdapter extends LlmAdapter {
 /** A scripted adapter whose models report a context window. */
 class WindowedScriptedAdapter extends ScriptedAdapter {
   contextWindow = 20_000
+  localEndpoint = false
 
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    return Promise.resolve({ provider, id: model, name: model, context: { contextWindow: this.contextWindow } })
+    return Promise.resolve(contextModelInfo(provider, model, this.contextWindow, this.localEndpoint))
   }
 }
 
@@ -2875,6 +3047,37 @@ describe('default one-shot summarizer', () => {
       - If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.
       "
     `)
+  })
+
+  it('caps and clamps weak-local summary output and honors a pressure output limit', async () => {
+    const { ctx, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }], undefined, MODEL, {
+      auto: false,
+      maxTokens: 16_384,
+      minSummaryTokens: 8_192,
+    })
+    const local = new WindowedScriptedAdapter([{ type: 'text', text: 'local summary' }])
+    local.contextWindow = 32_768
+    local.localEndpoint = true
+    ctx.llm.registerAdapter(['local'], local)
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('local-summary') })
+
+    await expect(compact.runSummarize(promptInput('history'), agent(session, 'local')))
+      .resolves.toMatchObject({ maxTokens: 8_192 })
+    expect(local.lastOptions?.maxTokens).toBe(8_192)
+
+    await expect(compact.runSummarize({ ...promptInput('history'), maxOutputTokens: 500 }, agent(session, 'local')))
+      .resolves.toMatchObject({ maxTokens: 500 })
+    expect(local.lastOptions?.maxTokens).toBe(500)
+
+    const tight = await compact.runSummarize(promptInput('history', 25_000), agent(session, 'local'))
+    expect(tight.maxTokens).toBeLessThan(8_192)
+    expect(tight.maxTokens).toBeGreaterThan(0)
+
+    const plain = new ScriptedAdapter([{ type: 'text', text: 'plain summary' }])
+    ctx.llm.registerAdapter(['plain'], plain)
+    await expect(compact.runSummarize({ ...promptInput('history'), maxOutputTokens: 500 }, agent(session, 'plain')))
+      .resolves.toMatchObject({ maxTokens: 500 })
+    expect(plain.lastOptions?.maxTokens).toBe(500)
   })
 
   it('applies the routed model policy without changing the replayed prefix', async () => {

@@ -85,7 +85,7 @@ kind: "package-reference"
 | `models` | 已安装目录 | 整体替换路由目录；每个条目从已安装模型取默认值 |
 | `modelOverrides` | 无 | 重塑个别已安装目录模型，而不替换其余模型 |
 | `compat` | 目录检测 | 无法识别端点的协议兼容开关 |
-| `defaultContextWindow` | `1,000,000` | 未描述模型的容量回退；模型使用该回退时，本地路由会探测端点 |
+| `defaultContextWindow` | `1,000,000` | 未描述模型的容量回退；本地路由在使用该回退前会先探测端点，且不会超过显式模型容量 |
 | `defaultMaxTokens` | `128,000` | 未描述模型的输出上限回退 |
 | `requestImagePixelBudget` | `4,194,304` | 每张确定性请求图片的总像素预算 |
 | `requestImageMaxDimension` | 目录中的宽高上限，缺失的上限默认为 2000 像素 | 为每张请求图片的宽度和高度设置相同的上限 |
@@ -135,7 +135,7 @@ pi-ai 提供登录的提供方可以通过 harness 授权 seam 登录：流程�
 
 profile 的 `models` 列表会替换而非扩展路由的已安装目录；每个条目从同 id 已安装模型取未设置字段的默认值，因此把路由收窄到两个模型、修正一个容量或添加比已安装目录更新的模型都是一行编辑。`modelOverrides` 无需该代价即可重塑个别已安装目录模型——修正一个模型，保留其余三十七个——当它与 `models` 列表并存、位于手工声明路由上、或点名目录未描述的模型时会被拒绝，因为静默不变的模型会成为别人日后寻找的拼写错误。
 
-当模型的容量只来自 1,000,000 token 回退值时，本地路由在解析模型时会探测服务端点：Ollama 的 `/api/ps` 与 `/api/show`、llama.cpp 的 `/props`、LM Studio 的 `/api/v0/models`，以及 OpenAI 兼容的模型列表。取所有上报的正容量中最小的一个，并按端点与模型缓存十分钟；如果端点对这些探测都不作答，则使用 8,192 tokens，以便压缩仍能及时触发。显式模型 `contextWindow`、非标准回退值的路由 `defaultContextWindow` 以及所有非本地路由都会保留已配置容量，不进行探测。
+本地路由在解析模型时会探测服务端点：Ollama 的 `/api/ps` 与 `/api/show`、llama.cpp 的 `/props`、LM Studio 的 `/api/v0/models` 与 `/api/v1/models`（已加载实例的并行槽位会拆分共享上下文），以及 OpenAI 兼容的模型列表。取所有上报的正的单请求容量中最小的一个，并按端点与模型缓存十分钟；如果端点对这些探测都不作答，使用回退值的模型采用 8,192 tokens，而显式设置容量的模型保留其配置容量。探测结果不会超过显式模型 `contextWindow`；非标准回退值的路由 `defaultContextWindow` 也会保留已配置容量；所有非本地路由都会保留已配置容量，不进行探测。在本地或私有网络 base URL 上解析的模型会在精确元数据中携带 `localEndpoint: true`，以便压缩应用本地模型默认值。
 
 ### 带推理（reasoning）与协议兼容运行
 

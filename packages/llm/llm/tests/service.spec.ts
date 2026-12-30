@@ -822,6 +822,21 @@ describe('LlmRuntime', () => {
     })
   })
 
+  it('preserves a local endpoint marker through exact model resolution', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new class extends ScriptedAdapter {
+      override resolveModel(): Promise<LlmResolvedModelInfo> {
+        return Promise.resolve({ provider: 'route', id: 'model', name: 'Model', localEndpoint: true })
+      }
+    }(SCRIPT)
+    ctx.llm.registerAdapter(['route'], adapter)
+
+    await expect(ctx.llm.resolveModelInfo('route', 'model')).resolves.toEqual({
+      provider: 'route', id: 'model', name: 'Model', localEndpoint: true,
+    })
+  })
+
   it('resolves detached adapter-owned reasoning metadata and materializes its default', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)

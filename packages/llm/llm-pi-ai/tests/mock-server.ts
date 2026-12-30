@@ -77,10 +77,13 @@ export async function mockServer(script: {
   const responseClosed = Promise.withResolvers<undefined>()
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     let timer: ReturnType<typeof setTimeout> | undefined
+    let capabilityProbe = false
     response.on('close', () => {
       clearTimeout(timer)
-      closedResponses += 1
-      responseClosed.resolve(undefined)
+      if (!capabilityProbe) {
+        closedResponses += 1
+        responseClosed.resolve(undefined)
+      }
     })
     const chunks: Buffer[] = []
     request.on('data', (chunk: Buffer) => { chunks.push(chunk) })
@@ -88,6 +91,7 @@ export async function mockServer(script: {
       // Capability probes from local-route context detection are metadata reads,
       // not scripted model turns; answer 404 without consuming a behavior.
       if (request.headers['x-dsh-capability-probe'] === 'local-context') {
+        capabilityProbe = true
         response.writeHead(404, { 'content-type': 'application/json' })
         response.end('{}')
         return
