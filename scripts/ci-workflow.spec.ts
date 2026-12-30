@@ -74,7 +74,7 @@ describe('CI workflow', () => {
     // The merge is CPU- and heap-bound; it runs on 8-vCPU pools.
     const reportRunner = String(workflowJob(ci, 'node-24-coverage-report')['runs-on'])
     expect(reportRunner).toContain("'blacksmith-8vcpu-ubuntu-2404'")
-    expect(reportRunner).toContain("'dsh-ubuntu-24-04-8core'")
+    expect(reportRunner).toContain("'ubuntu-latest'")
     // Windows coverage has the same two-shard fan-out and merged report.
     const windowsCoverage = workflowJob(ciWindows, 'windows-coverage')
     expect(windowsCoverage.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2] } })
@@ -85,7 +85,7 @@ describe('CI workflow', () => {
     expect(workflowJob(ciWindows, 'windows-coverage-report').needs).toBe('windows-coverage')
     const windowsReportRunner = String(workflowJob(ciWindows, 'windows-coverage-report')['runs-on'])
     expect(windowsReportRunner).toContain("'blacksmith-8vcpu-windows-2025'")
-    expect(windowsReportRunner).toContain("'dsh-windows-2025-8core'")
+    expect(windowsReportRunner).toContain("'windows-2025'")
     // The two benchmark phases run as one matrix; their report job renders after them.
     const bench = workflowJob(ci, 'node-24-bench')
     expect(bench.strategy).toEqual({
@@ -252,9 +252,9 @@ describe('CI workflow', () => {
     // Serial steps keep the two faces' compilations apart; a required check must not fail intermittently.
     expect(crossCheck.env).toEqual({ DSH_GATE_CONCURRENCY: '1' })
     // It compiles a clean checkout: every step before the type check is a step of the lint lane, and none
-    // restores the build output, whose incremental state the other major does not accept.
-    expect(crossCheck.steps.slice(0, -1)).toEqual(lint.steps.slice(0, -2))
-    expect(crossCheck.steps.at(-1)).toEqual({ name: 'Type-check with the other TypeScript major', run: 'pnpm run typecheck:cross-check' })
+    // restores the build output, whose incremental state the other major does not accept. Both end by uploading results.
+    expect(crossCheck.steps.slice(0, -2)).toEqual(lint.steps.slice(0, -3))
+    expect(crossCheck.steps.at(-2)).toEqual({ name: 'Type-check with the other TypeScript major', run: 'pnpm run typecheck:cross-check' })
     expect(JSON.stringify(crossCheck.steps)).not.toContain('build-output')
     // The job names no compiler: the compiler that builds on the runner decides which one checks.
     expect(JSON.stringify(crossCheck)).not.toMatch(/typescript[67]|tsrs|DSH_(?:LEGACY_)?TYPESCRIPT_COMPILER/)
@@ -332,9 +332,9 @@ describe('CI workflow', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-consumers')
     if (!Array.isArray(job.steps)) throw new TypeError('node-24-consumers must define steps')
     const names = job.steps.map(step => isRecord(step) ? step.name : undefined)
-    expect(names.slice(-3)).toEqual(['Start the Linux Office runtime build', 'Run compatibility, snapshot, and artifact gates', 'Wait for the Linux Office runtime'])
-    expect(job.steps.at(-1)).toMatchObject({ if: "${{ !cancelled() && steps.office-runtime.outcome == 'success' }}" })
-    const start: unknown = job.steps.at(-3)
+    expect(names.slice(-4, -1)).toEqual(['Start the Linux Office runtime build', 'Run compatibility, snapshot, and artifact gates', 'Wait for the Linux Office runtime'])
+    expect(job.steps.at(-2)).toMatchObject({ if: "${{ !cancelled() && steps.office-runtime.outcome == 'success' }}" })
+    const start: unknown = job.steps.at(-4)
     if (!isRecord(start)) throw new TypeError('the Office runtime step must be a mapping')
     expect(start.id).toBe('office-runtime')
     expect(String(start.run)).toContain('pnpm run prepare:primary-runtime --target linux-x64')
@@ -672,10 +672,10 @@ describe('CI workflow', () => {
     expect(Object.keys(workflow.jobs).filter(name => name.startsWith('windows'))).toEqual([])
     // The split native jobs all resolve their pool through the Windows switch.
     for (const [jobName, job, cores, hosted] of [
-      ['windows-build', windowsBuild, 16, 'dsh-windows-2025-16core'],
-      ['windows-coverage', windowsCoverage, 16, 'dsh-windows-2025-16core'],
-      ['windows-coverage-report', windowsCoverageReport, 8, 'dsh-windows-2025-8core'],
-      ['windows-native-tests', windowsNativeTests, 2, 'dsh-windows-2025-16core'],
+      ['windows-build', windowsBuild, 16, 'windows-2025'],
+      ['windows-coverage', windowsCoverage, 16, 'windows-2025'],
+      ['windows-coverage-report', windowsCoverageReport, 8, 'windows-2025'],
+      ['windows-native-tests', windowsNativeTests, 2, 'windows-2025'],
     ] as const) {
       expect(typeof job['runs-on']).toBe('string')
       expect(job['runs-on'], `${jobName} runs-on must use the Windows failover switch`).toContain('DSH_CI_FAILOVER_WINDOWS')
@@ -895,10 +895,10 @@ describe('CI workflow', () => {
       })
     }
     for (const [name, selector, variable, pool, hosted] of [
-      ['linux gates', selectors.linux, 'DSH_CI_FAILOVER_LINUX', ['self-hosted', 'linux', 'x64', 'vm-backup'], 'dsh-ubuntu-24-04-16core'],
+      ['linux gates', selectors.linux, 'DSH_CI_FAILOVER_LINUX', ['self-hosted', 'linux', 'x64', 'vm-backup'], 'ubuntu-latest'],
       ['linux aggregate', selectors.linuxAggregate, 'DSH_CI_FAILOVER_LINUX', ['self-hosted', 'linux', 'x64', 'vm-backup'], 'ubuntu-latest'],
-      ['windows lanes', selectors.windows, 'DSH_CI_FAILOVER_WINDOWS', ['self-hosted', 'dsh-win-ci', 'windows'], 'dsh-windows-2025-16core'],
-      ['windows coverage report', selectors.windowsCoverageReport, 'DSH_CI_FAILOVER_WINDOWS', ['self-hosted', 'dsh-win-ci', 'windows'], 'dsh-windows-2025-8core'],
+      ['windows lanes', selectors.windows, 'DSH_CI_FAILOVER_WINDOWS', ['self-hosted', 'dsh-win-ci', 'windows'], 'windows-2025'],
+      ['windows coverage report', selectors.windowsCoverageReport, 'DSH_CI_FAILOVER_WINDOWS', ['self-hosted', 'dsh-win-ci', 'windows'], 'windows-2025'],
     ] as const) {
       expect(evaluate(selector, { [variable]: 'blacksmith' }), `${name} blacksmith value`).toMatch(/^blacksmith-/)
       expect(evaluate(selector, { [variable]: 'selfhosted' }), `${name} selfhosted value`).toEqual(pool)
@@ -1558,6 +1558,76 @@ describe('bubblewrap preparation script', () => {
       expect(preparations).toBeGreaterThan(0)
     },
   )
+})
+
+describe('CI results upload', () => {
+  const directory = '.github/workflows/'
+  const action = './.github/actions/ci-results'
+  const workflows = new Map(readdirSync(resolve(root, directory))
+    .filter(file => /\.ya?ml$/.test(file))
+    .map(file => [file, loadWorkflow(directory + file)]))
+
+  function uploads(job: Record<string, unknown>): boolean {
+    return Array.isArray(job.steps) && job.steps.some(step => isRecord(step) && step.uses === action)
+  }
+
+  /** Jobs of one workflow and of the workflows it calls, which share one artifact namespace. */
+  function jobsOf(file: string, from: ReadonlyMap<string, Record<string, unknown>>): Array<{ id: string; job: Record<string, unknown> }> {
+    const workflow = from.get(file)
+    if (workflow === undefined || !isRecord(workflow.jobs)) throw new TypeError(`${file} must define jobs`)
+    return Object.keys(workflow.jobs).flatMap((id) => {
+      const job = workflowJob(workflow, id)
+      const called = typeof job.uses === 'string' && job.uses.startsWith(`./${directory}`) ? job.uses.slice(directory.length + 2) : undefined
+      return called === undefined ? [{ id, job }] : jobsOf(called, from)
+    })
+  }
+
+  function checkUploads(from: ReadonlyMap<string, Record<string, unknown>>): number {
+    let checked = 0
+    for (const [file, workflow] of from) {
+      const ids = jobsOf(file, from).filter(({ job }) => uploads(job)).map(({ id }) => id)
+      expect(ids, `${file}: artifact names repeat`).toEqual([...new Set(ids)])
+      for (const [id, job] of Object.entries(workflow.jobs as Record<string, unknown>)) {
+        if (!isRecord(job) || !Array.isArray(job.steps) || !uploads(job)) continue
+        checked += 1
+        expect(workflow.env, `${file} records results`).toMatchObject({ DSH_CI_RESULTS_DIR: 'ci-results' })
+        expect(job.steps.filter(step => isRecord(step) && step.uses === action), `${file}/${id}`).toHaveLength(1)
+        // Last, so it packs everything the job recorded; advisory, so it cannot change the job's result.
+        expect(job.steps.at(-1), `${file}/${id}`).toEqual({
+          name: 'Upload CI results',
+          if: '${{ !cancelled() }}',
+          'continue-on-error': true,
+          uses: action,
+          with: { 'job-index': '${{ strategy.job-index || 0 }}' },
+        })
+      }
+    }
+    return checked
+  }
+
+  it('ends every recording job with one advisory upload under a unique artifact name', () => {
+    expect(checkUploads(workflows)).toBeGreaterThan(0)
+  })
+
+  it('rejects a misplaced, blocking, or unindexed upload, a repeated job id, and a workflow that records nothing', () => {
+    const upload = {
+      name: 'Upload CI results', if: '${{ !cancelled() }}', 'continue-on-error': true, uses: action,
+      with: { 'job-index': '${{ strategy.job-index || 0 }}' },
+    }
+    const work = { run: 'pnpm run test' }
+    const env = { DSH_CI_RESULTS_DIR: 'ci-results' }
+    const valid = { env, jobs: { unit: { steps: [work, upload] } } }
+    expect(checkUploads(new Map([['valid.yml', valid]]))).toBe(1)
+    for (const steps of [
+      [upload, work], [work, upload, upload], [work, { ...upload, if: 'success()' }],
+      [work, { ...upload, 'continue-on-error': false }], [work, { ...upload, with: {} }],
+    ]) {
+      expect(() => checkUploads(new Map([['invalid.yml', { env, jobs: { unit: { steps } } }]]))).toThrow('invalid.yml/unit')
+    }
+    expect(() => checkUploads(new Map([['silent.yml', { jobs: valid.jobs }]]))).toThrow('silent.yml records results')
+    const caller = { jobs: { first: { uses: `./${directory}valid.yml` }, second: { uses: `./${directory}valid.yml` } } }
+    expect(() => checkUploads(new Map<string, Record<string, unknown>>([['valid.yml', valid], ['caller.yml', caller]]))).toThrow('caller.yml: artifact names repeat')
+  })
 })
 
 describe('DeepSeek e2e workflow', () => {
@@ -2305,7 +2375,7 @@ describe('Weighted approval machine workflow', () => {
     const pythonJob = workflowJob(loadWorkflow('.github/workflows/ci-python.yml'), 'python-sdk')
     expect(pythonJob.steps).toContainEqual({
       name: 'Test production blame scoring',
-      run: "uv run --python 3.10 --with-requirements .github/review-ownership/requirements.txt python -m unittest discover -s .github/review-ownership -p 'test_*.py'",
+      run: 'uv run --python 3.10 --group test --project python/sdk --with-requirements .github/review-ownership/requirements.txt python scripts/ci-results/run-pytest.py .github/review-ownership',
     })
     expect(steps.find(step => step.name === 'Install production lexer')).toMatchObject({
       run: 'python3 -m pip install -r .github/review-ownership/requirements.txt',
@@ -2535,7 +2605,7 @@ describe('Plugin compatibility workflows', () => {
       'strategy': { 'fail-fast': false, 'matrix': { side: ['before', 'after'] } },
     })
     // The typecheck runs on the 8-vCPU Blacksmith runner or the 16-core hosted runner; the self-hosted pool is never selected.
-    for (const [mode, runner] of [['blacksmith', 'blacksmith-8vcpu-ubuntu-2404'], ['selfhosted', 'dsh-ubuntu-24-04-16core'], ['', 'dsh-ubuntu-24-04-16core']] as const) {
+    for (const [mode, runner] of [['blacksmith', 'blacksmith-8vcpu-ubuntu-2404'], ['selfhosted', 'ubuntu-latest'], ['', 'ubuntu-latest']] as const) {
       expect(evaluateRunsOn(types['runs-on'], { vars: { DSH_CI_FAILOVER_LINUX: mode } }), `types runner for "${mode}"`).toBe(runner)
     }
     expect(onlyStep(analysis, 'types')).toEqual({ uses: CHECK_ACTION, with: { 'command': 'declarations', 'side': '${{ matrix.side }}', 'node-version': NODE_VERSION } })
@@ -2543,7 +2613,7 @@ describe('Plugin compatibility workflows', () => {
     const analyze = workflowJob(analysis, 'analyze')
     expect(analyze).toMatchObject({ 'needs': 'types', 'if': "${{ !cancelled() && needs.types.result != 'skipped' }}", 'timeout-minutes': 45 })
     // Each analysis worker needs more heap than the 8 GB hosted runner's default allows.
-    for (const [mode, runner] of [['blacksmith', 'blacksmith-4vcpu-ubuntu-2404'], ['selfhosted', 'dsh-ubuntu-24-04-16core'], ['', 'dsh-ubuntu-24-04-16core']] as const) {
+    for (const [mode, runner] of [['blacksmith', 'blacksmith-4vcpu-ubuntu-2404'], ['selfhosted', 'ubuntu-latest'], ['', 'ubuntu-latest']] as const) {
       expect(evaluateRunsOn(analyze['runs-on'], { vars: { DSH_CI_FAILOVER_LINUX: mode } }), `analyze runner for "${mode}"`).toBe(runner)
     }
     expect(onlyStep(analysis, 'analyze')).toEqual({ uses: CHECK_ACTION, with: { 'command': 'community', 'node-version': NODE_VERSION } })

@@ -27,7 +27,7 @@ Use this package to give an agent a named tool that delegates work to a configur
 
 The child starts in the caller's workspace directory; the tool takes no directory argument. Existing children retain their own directories when the caller's directory changes.
 
-Mount one instance per delegation target, each with a distinct `toolName`. The tool exists exactly while its provider does, so sibling load order and provider reloads never strand it.
+Mount one instance per delegation target, each with a distinct `toolName`. The tool exists exactly while its provider does, so sibling load order and provider reloads never strand it. While the Host `subagent.enabled` setting is false, the delegation tool and its `list_subagent_models` companion are not registered; enabling Subagents again registers them for the next step.
 
 ### Minimal configuration
 

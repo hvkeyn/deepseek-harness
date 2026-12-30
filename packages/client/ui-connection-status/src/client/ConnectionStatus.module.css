@@ -1,0 +1,44 @@
+/* Connection chip: a small state dot and label in the session header. */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  corner-shape: round;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  corner-shape: round;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-tertiary);
+}
+
+.chip[data-mode='online'] .dot {
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.chip[data-mode='slow'] .dot {
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.chip[data-mode='offline'] .dot {
+  background: var(--dsw-alias-state-error-primary);
+}
+
+.chip[data-mode='offline'] {
+  color: var(--dsw-alias-label-primary);
+}
+
+.label {
+  font-variant-numeric: tabular-nums;
+}

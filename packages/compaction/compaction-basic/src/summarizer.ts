@@ -15,6 +15,7 @@ import type {
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { estimateContent, ROLE_OVERHEAD } from '@deepseek-ai/dsh-token-meter/estimate'
 import { fittedOutputCap, inputBudget } from './output-cap.ts'
+import { adaptiveMinSummaryTokens, localSummaryCap } from './config.ts'
 
 interface SummaryConfig {
   readonly summarizationProvider: string
@@ -32,6 +33,17 @@ export class SummaryTooLargeError extends HarnessError {
   constructor(message: string, readonly inputBudgetTokens: number) {
     super(message, 'COMPACTION_SUMMARY_TOO_LARGE')
     this.name = 'SummaryTooLargeError'
+  }
+}
+
+/** The summary output reached its output cap before the model finished. */
+export class SummaryTruncatedError extends Error {
+  /** Stable failure code exposed to retry and diagnostics consumers. */
+  readonly code = 'MAX_TOKENS'
+
+  constructor() {
+    super('summarization truncated at the token cap (incomplete checkpoint)')
+    this.name = 'SummaryTruncatedError'
   }
 }
 
@@ -135,6 +147,8 @@ export interface SummarizationInput {
   readonly messages: readonly RequestMessage[]
   /** Estimated tokens of `tools` and `messages` in one request. */
   readonly inputTokens: number
+  /** Optional pressure checkpoint target capping this summary's output. */
+  readonly maxOutputTokens?: number
 }
 
 /** Safe summary content plus the exact auxiliary call envelope recorded with it. */
@@ -193,17 +207,31 @@ export async function summarizeWithLlm(
   }
 
   const info = await ctx.llm.resolveModelInfo(target.provider, target.model, signal)
+  const localEndpoint = info.localEndpoint === true
   let maxTokens = config.maxTokens
   if (info.context !== undefined) {
     const { contextWindow } = info.context
-    maxTokens = fittedOutputCap(config.maxTokens, contextWindow, input.inputTokens + INSTRUCTION_TOKENS)
-    if (maxTokens < config.minSummaryTokens) {
+    let requestedMaxTokens = config.maxTokens
+    if (localEndpoint) requestedMaxTokens = Math.min(requestedMaxTokens, localSummaryCap(contextWindow))
+    if (input.maxOutputTokens !== undefined) {
+      requestedMaxTokens = Math.min(requestedMaxTokens, input.maxOutputTokens)
+    }
+    maxTokens = fittedOutputCap(requestedMaxTokens, contextWindow, input.inputTokens + INSTRUCTION_TOKENS)
+    const minSummaryTokens = adaptiveMinSummaryTokens(
+      config.minSummaryTokens,
+      contextWindow,
+      maxTokens,
+      localEndpoint,
+    )
+    if (maxTokens < minSummaryTokens) {
       throw new SummaryTooLargeError(
-        `summarization input of about ${input.inputTokens} tokens leaves fewer than ${config.minSummaryTokens} output tokens `
+        `summarization input of about ${input.inputTokens} tokens leaves fewer than ${minSummaryTokens} output tokens `
         + `in the ${contextWindow}-token context window of ${target.provider}/${target.model}`,
-        inputBudget(config.minSummaryTokens, contextWindow) - INSTRUCTION_TOKENS,
+        inputBudget(minSummaryTokens, contextWindow) - INSTRUCTION_TOKENS,
       )
     }
+  } else if (input.maxOutputTokens !== undefined) {
+    maxTokens = Math.min(maxTokens, input.maxOutputTokens)
   }
 
   const assembler = new BlockAssembler()
@@ -291,9 +319,7 @@ function finishError(finish: FinishReason): Error | undefined {
       return LlmError.fromFailure(finish.failure)
     }
     case 'max-tokens': {
-      const error = new Error('summarization truncated at the token cap (incomplete checkpoint)') as Error & { code?: string }
-      error.code = 'MAX_TOKENS'
-      return error
+      return new SummaryTruncatedError()
     }
     default:
       return undefined

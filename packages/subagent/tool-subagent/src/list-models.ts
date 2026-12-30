@@ -99,7 +99,7 @@ async function listSubagentModels(
  * @param ctx - Context carrying the tool registry, LLM service, and optional Host model-selection setting.
  */
 export function registerListSubagentModels(ctx: Context): void {
-  ctx.tools.register(defineTool({
+  const definition = defineTool({
     name: 'list_subagent_models',
     host: 'independent',
     description:
@@ -127,5 +127,14 @@ export function registerListSubagentModels(ctx: Context): void {
         ...hasText(args.model) ? { model: args.model } : {},
       }, exec)
     },
-  }))
+  })
+  let dispose: (() => Promise<void>) | undefined
+  const sync = (): void => {
+    void dispose?.()
+    dispose = undefined
+    if (!ctx.subagents.enabled) return
+    dispose = ctx.effect(() => ctx.tools.register(definition), 'tool-subagent.list_subagent_models')
+  }
+  ctx.on('subagent/enabled-changed', () => { sync() })
+  sync()
 }

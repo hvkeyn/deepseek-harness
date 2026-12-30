@@ -356,18 +356,30 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   // Register listeners before checking presence so no synchronous change is missed.
-  ctx.on('subagent/provider-added', (subagentProvider) => {
-    if (subagentProvider.name === config.provider && mounted === undefined) mount(subagentProvider)
-  })
-  ctx.on('subagent/provider-removed', (name) => {
-    if (name !== config.provider || mounted === undefined) return
+  const unmount = (): void => {
+    if (mounted === undefined) return
     mounted.disposeTool()
     mounted = undefined
+  }
+  const sync = (): void => {
+    const current = ctx.subagents.getProvider(config.provider)
+    if (!ctx.subagents.enabled || current === undefined) {
+      unmount()
+      return
+    }
+    unmount()
+    mount(current)
+  }
+  ctx.on('subagent/provider-added', (subagentProvider) => {
+    if (subagentProvider.name !== config.provider) return
+    sync()
   })
-  const present = ctx.subagents.getProvider(config.provider)
-  if (present !== undefined) {
-    mount(present)
-  } else {
+  ctx.on('subagent/provider-removed', (name) => {
+    if (name === config.provider) sync()
+  })
+  ctx.on('subagent/enabled-changed', () => { sync() })
+  sync()
+  if (ctx.subagents.enabled && ctx.subagents.getProvider(config.provider) === undefined) {
     // A backend fiber may activate later; a misspelled provider remains visible in this log.
     ctx.logger.info(`subagent provider "${config.provider}" not registered yet; the "${config.toolName ?? 'subagent'}" tool will register when it appears`)
   }

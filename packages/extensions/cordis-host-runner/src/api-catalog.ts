@@ -5029,6 +5029,66 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'user-invocable skill metadata without loading skill bodies.',
         throws: ['RemoteError when the Session cannot be inspected or no registry can serve it.'],
       },
+      {
+        signature: '@Remote async listAdmin(request: SkillAdminListRequest, signal: AbortSignal): Promise<SkillAdminValue>',
+        description: 'List every catalog skill with its enablement, including the withheld ones.',
+        parameters: [{ name: 'request', description: 'Session identity whose composition selects the registry.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
+        returns: 'catalog entries and the withheld names.',
+      },
+      {
+        signature: '@Remote async setAutoAttach(request: SkillAutoAttachRequest, signal: AbortSignal): Promise<SkillAutoAttachValue>',
+        description: 'Turn automatic attachment of enabled skills on or off. In automatic mode a Session receives the instructions of every enabled skill without a manual `/name` or a `skill` tool call; the setting is shared by every workspace.',
+        parameters: [{ name: 'request', description: 'desired state; the Session is optional for the global setting.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
+        returns: 'the stored state and the withheld names.',
+      },
+      {
+        signature: '@Remote async setEnabled(request: SkillToggleRequest, signal: AbortSignal): Promise<SkillMutationValue>',
+        description: 'Withhold or restore one skill. The file stays in place, so the same call reverses itself; the withheld set is stored beside the user\'s skill root.',
+        parameters: [{ name: 'request', description: 'Session identity, skill name, and the desired state.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
+        returns: 'the withheld names after the change.',
+        throws: ['RemoteError for an unknown session or an invalid name.'],
+      },
+      {
+        signature: '@Remote // oxlint-disable-next-line typescript/require-await -- Remote methods stay async so validation failures are promise rejections. async create(request: SkillCreateRequest, signal: AbortSignal): Promise<SkillMutationValue>',
+        description: 'Write a new user skill from Markdown into `<dshHome>/skills`.',
+        parameters: [{ name: 'request', description: 'Session identity, kebab-case name, and Markdown body.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
+        returns: 'the written path and the withheld names.',
+        throws: ['RemoteError for an invalid name, an oversized body, or an existing file.'],
+      },
+      {
+        signature: '@Remote async removeSkill(request: SkillRemoveRequest, signal: AbortSignal): Promise<SkillMutationValue>',
+        description: 'Delete one user skill file. Only files under `<dshHome>/skills` are removed; project skills belong to their repository and are refused.',
+        parameters: [{ name: 'request', description: 'Session identity and skill name.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
+        returns: 'the deleted path and the withheld names.',
+        throws: ['RemoteError when the skill is unknown or lives outside the user root.'],
+      },
+      {
+        signature: '@Remote async activeSkills(request: SkillListRequest, signal: AbortSignal): Promise<{ entries: readonly { name: string; seq: number }[] }>',
+        description: 'List the skills this Session actually applied: names carried by a `skill-invocation` context, from a `/name` gesture or automatic attachment.',
+        parameters: [{ name: 'request', description: 'Session whose log is read.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
+        returns: 'applied skill names in first-use order.',
+      },
+      {
+        signature: '@Remote async fetchCatalog(_request: SkillAdminListRequest, signal: AbortSignal): Promise<SkillCatalogValue>',
+        description: 'Read the published skill catalog and hash the locally installed files, so a client can show what is installed and what has an update.',
+        parameters: [{ name: '_request', description: 'optional Session; the catalog is the same for every Session.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
+        returns: 'catalog entries and the installed name/hash pairs.',
+        throws: ['RemoteError when the index cannot be fetched or parsed.'],
+      },
+      {
+        signature: '@Remote async installSkill(request: SkillInstallRequest, signal: AbortSignal): Promise<SkillInstallValue>',
+        description: 'Install or refresh one catalog skill into `<dshHome>/skills`.',
+        parameters: [{ name: 'request', description: 'catalog skill name.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
+        returns: 'the written path and its hash.',
+        throws: ['RemoteError for an invalid name, a missing catalog entry, a bad hash, or a failed download.'],
+      },
+      {
+        signature: '@Remote // oxlint-disable-next-line typescript/require-await -- Remote methods stay async so validation failures are promise rejections. async importSkill(request: SkillImportRequest, signal: AbortSignal): Promise<SkillImportValue>',
+        description: 'Import local skill files into `<dshHome>/skills`.\n\nA directory contributes every `.md` file directly inside it, a zip archive contributes every `.md` entry it holds at any depth, and a single file is imported on its own. A file without frontmatter receives one derived from its first `Use this …` line, because the provider ignores a skill without a name and a description.',
+        parameters: [{ name: 'request', description: 'a file, directory, or zip path, with `~` expanded to the user profile.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport.' }],
+        returns: 'the written skills and the files left alone with their reasons.',
+        throws: ['RemoteError for an empty, unreadable, or broken archive path.'],
+      },
     ],
   },
   {
@@ -7601,6 +7661,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'A skill provider, runtime contribution, or provider-backed catalog may have changed.',
     description: 'A skill provider, runtime contribution, or provider-backed catalog may have changed. This is an unfiltered invalidation notification; consumers refetch the catalog for their own lookup options. Listener failures are contained and cannot veto the registry mutation.',
     parameters: [],
+  },
+  {
+    name: 'subagent/enabled-changed',
+    mode: 'emit',
+    signature: '\'subagent/enabled-changed\'(enabled: boolean): void',
+    summary: 'The Host\'s `subagent` settings section changed whether Subagents are enabled.',
+    description: 'The Host\'s `subagent` settings section changed whether Subagents are enabled.',
+    parameters: [{ name: 'enabled', description: 'whether new Subagent activations are permitted.' }],
   },
   {
     name: 'subagent/end',
@@ -10908,7 +10976,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmResolvedModelInfo',
-    declaration: 'export interface LlmResolvedModelInfo extends LlmModelInfo {\n    context?: LlmModelContext;\n    defaultMaxTokens?: number;\n    reasoning?: LlmModelReasoningInfo;\n    systemPromptUpdate?: SystemPromptUpdate;\n    toolUpdate?: ToolUpdate;\n}',
+    declaration: 'export interface LlmResolvedModelInfo extends LlmModelInfo {\n    context?: LlmModelContext;\n    localEndpoint?: boolean;\n    defaultMaxTokens?: number;\n    reasoning?: LlmModelReasoningInfo;\n    systemPromptUpdate?: SystemPromptUpdate;\n    toolUpdate?: ToolUpdate;\n}',
   },
   {
     name: 'LlmRuntime',
@@ -13503,12 +13571,44 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SignInErrorCode = \'no-response\' | \'network\' | \'protocol\' | \'expired\' | \'storage\';',
   },
   {
+    name: 'SkillAdminEntry',
+    declaration: 'export interface SkillAdminEntry {\n    readonly path?: string;\n    readonly name: string;\n    readonly description: string;\n    readonly enabled: boolean;\n}',
+  },
+  {
+    name: 'SkillAdminListRequest',
+    declaration: 'export interface SkillAdminListRequest {\n    readonly sessionId?: SessionId;\n}',
+  },
+  {
+    name: 'SkillAdminValue',
+    declaration: 'export interface SkillAdminValue {\n    readonly skills: readonly SkillAdminEntry[];\n    readonly disabled: readonly string[];\n    readonly autoAttach: boolean;\n}',
+  },
+  {
+    name: 'SkillAutoAttachRequest',
+    declaration: 'export interface SkillAutoAttachRequest {\n    readonly sessionId?: SessionId;\n    readonly enabled: boolean;\n}',
+  },
+  {
+    name: 'SkillAutoAttachValue',
+    declaration: 'export interface SkillAutoAttachValue {\n    readonly autoAttach: boolean;\n    readonly disabled: readonly string[];\n}',
+  },
+  {
     name: 'SkillCandidate',
     declaration: 'export interface SkillCandidate extends SkillSummary {\n    readonly rank: number;\n    readonly locator: unknown;\n    readonly metadata?: Readonly<Record<string, unknown>>;\n}',
   },
   {
+    name: 'SkillCatalogEntry',
+    declaration: 'export interface SkillCatalogEntry {\n    readonly name: string;\n    readonly version: string;\n    readonly url: string;\n    readonly sha256: string;\n    readonly bytes?: number;\n    readonly description: {\n        readonly en: string;\n        readonly ru?: string;\n        readonly zh?: string;\n    };\n}',
+  },
+  {
     name: 'SkillCatalogSnapshot',
     declaration: 'export interface SkillCatalogSnapshot {\n    readonly skills: SkillSummary[];\n    readonly complete: boolean;\n}',
+  },
+  {
+    name: 'SkillCatalogValue',
+    declaration: 'export interface SkillCatalogValue {\n    readonly source: string;\n    readonly skills: readonly SkillCatalogEntry[];\n    readonly installed: readonly {\n        readonly name: string;\n        readonly sha256: string;\n    }[];\n}',
+  },
+  {
+    name: 'SkillCreateRequest',
+    declaration: 'export interface SkillCreateRequest {\n    readonly sessionId?: SessionId;\n    readonly name: string;\n    readonly content: string;\n}',
   },
   {
     name: 'SkillDefinition',
@@ -13517,6 +13617,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillEntry',
     declaration: 'export interface SkillEntry {\n    readonly path?: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly modelInvocable: boolean;\n}',
+  },
+  {
+    name: 'SkillImportRequest',
+    declaration: 'export interface SkillImportRequest {\n    readonly sessionId?: SessionId;\n    readonly path: string;\n}',
+  },
+  {
+    name: 'SkillImportValue',
+    declaration: 'export interface SkillImportValue {\n    readonly imported: readonly {\n        readonly name: string;\n        readonly path: string;\n    }[];\n    readonly skipped: readonly {\n        readonly file: string;\n        readonly reason: string;\n    }[];\n}',
+  },
+  {
+    name: 'SkillInstallRequest',
+    declaration: 'export interface SkillInstallRequest {\n    readonly sessionId?: SessionId;\n    readonly name: string;\n}',
+  },
+  {
+    name: 'SkillInstallValue',
+    declaration: 'export interface SkillInstallValue {\n    readonly name: string;\n    readonly path: string;\n    readonly sha256: string;\n}',
   },
   {
     name: 'SkillInvocationPolicy',
@@ -13535,6 +13651,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly host?: string | undefined;\n    readonly hostIsOnlyMachine?: boolean | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
   },
   {
+    name: 'SkillMutationValue',
+    declaration: 'export interface SkillMutationValue {\n    readonly path?: string;\n    readonly disabled: readonly string[];\n}',
+  },
+  {
     name: 'SkillProvider',
     declaration: 'export interface SkillProvider {\n    readonly name: string;\n    readonly list: (options: SkillLookupOptions) => Promise<readonly SkillCandidate[] | SkillProviderObservation>;\n    readonly get: (candidate: SkillCandidate, options: SkillLookupOptions) => Promise<SkillDefinition | undefined>;\n}',
   },
@@ -13551,6 +13671,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SkillRegistration = Omit<SkillDefinition, \'invocation\' | \'provider\'> & {\n    readonly invocation?: SkillInvocationPolicy;\n    readonly provider?: string;\n};',
   },
   {
+    name: 'SkillRemoveRequest',
+    declaration: 'export interface SkillRemoveRequest {\n    readonly sessionId?: SessionId;\n    readonly name: string;\n}',
+  },
+  {
     name: 'SkillResourceBase',
     declaration: 'export type SkillResourceBase = {\n    readonly kind: \'directory\';\n    readonly path: string;\n    readonly host?: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'opaque\';\n    readonly description: string;\n};',
   },
@@ -13561,6 +13685,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillSummary',
     declaration: 'export interface SkillSummary {\n    readonly path?: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly invocation: SkillInvocationPolicy;\n    readonly source: SkillSource;\n    readonly provider: string;\n    readonly resourceBase?: SkillResourceBase;\n}',
+  },
+  {
+    name: 'SkillToggleRequest',
+    declaration: 'export interface SkillToggleRequest {\n    readonly sessionId?: SessionId;\n    readonly name: string;\n    readonly enabled: boolean;\n}',
   },
   {
     name: 'SkillViewOptions',
@@ -13796,7 +13924,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubagentRuntime',
-    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    get maxActiveSubagents(): number;\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    capacityOf(caller: Agent): SubagentCapacity;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async selectModel(childId: SessionId, selection: Readonly<ModelSelection>, authority: SubagentInterruptAuthority, signal: AbortSignal): Promise<ModelSelection>;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId } })\n    async prompt(request: /* …truncated — full shape in source */',
+    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    get maxActiveSubagents(): number;\n    get enabled(): boolean;\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    capacityOf(caller: Agent): SubagentCapacity;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async selectModel(childId: SessionId, selection: Readonly<ModelSelection>, authority: SubagentInterruptAuthority, signal: AbortSignal): Promise<ModelSelection>;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId }  /* …truncated — full shape in source */',
   },
   {
     name: 'SubagentSelectModelReceipt',

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "État de la connexion Internet",
+    "description": "Indique si les points de terminaison publics Internet sont joignables, lents ou hors ligne."
+  }
+}

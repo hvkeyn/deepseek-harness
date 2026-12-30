@@ -45,6 +45,7 @@ const GLOBAL_ACTIONS = [
   'commands/list', 'llm/listConfigurableProviders', 'llm/listProviders', 'desktopFiles/canOpen',
   'session/control', 'session/list', 'models/catalog', 'pluginEvents/follow',
   'productAnalytics/enabled', 'productAnalytics/report', 'productAnalytics/watchPolicy',
+  'skills/fetchCatalog',
   'speech/cancelPreparation', 'speech/catalog', 'speech/follow', 'speech/prepare', 'speech/transcribe',
   'workspace/follow',
 ] as const
@@ -57,7 +58,7 @@ const SESSION_READS = [
   'session/events', 'session/follow', 'session/list', 'session/observeEvent', 'session/observeProjections',
   'session/observeState', 'session/projections', 'session/state', 'session/wait',
   'sessionReferenceResolver/candidates', 'userQuestions/answer', 'userQuestions/attachWait',
-  'skills/list', 'toolResults/watch',
+  'skills/list', 'skills/activeSkills', 'toolResults/watch',
   'workspace/follow',
 ] as const
 const SESSION_EVENTS = [

@@ -953,6 +953,12 @@ export interface RouteCatalog {
    * picked, so only an explicit configuration lands here.
    */
   configuredMaxTokens: ReadonlyMap<string, number>
+  /**
+   * Models whose context window came from the route fallback rather than the
+   * model entry or the installed catalog. Local routes may probe the server for
+   * their actual capacity instead.
+   */
+  fallbackContextModels: ReadonlySet<string>
 }
 
 /**
@@ -1018,6 +1024,7 @@ export function resolveRouteModels(
   assertOfferedCompatFields(provider, 'route', request.compat)
   const seen = new Set<string>()
   const configuredMaxTokens = new Map<string, number>()
+  const fallbackContextModels = new Set<string>()
   const resolveEntry = (entry: PiAiModelProfile): Model<Api> => {
     assertOfferedCompatFields(provider, `model "${entry.id}"`, entry.compat)
     if (entry.id.length === 0) invalid(provider, 'has a model with an empty id')
@@ -1087,6 +1094,9 @@ export function resolveRouteModels(
       continue
     }
     models.push(model)
+    if (entry.contextWindow === undefined && defaults.get(entry.id)?.contextWindow === undefined) {
+      fallbackContextModels.add(entry.id)
+    }
   }
   // A later duplicate invalidates the id, including an earlier resolved entry.
   const serviceableModels = models.filter(model => !modelErrors.has(model.id))
@@ -1100,5 +1110,5 @@ export function resolveRouteModels(
     invalid(provider, `sets compat "${field}", but no model on the route speaks a protocol that takes it;`
       + ` it exists on ${takers.join(', ')}`)
   }
-  return { models: serviceableModels, configuredMaxTokens, modelErrors }
+  return { models: serviceableModels, configuredMaxTokens, modelErrors, fallbackContextModels }
 }

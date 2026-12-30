@@ -2,7 +2,7 @@
 
 import { useCallback } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { SettingsValueField, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SubagentLimitsCardFace, SubagentLimitsCardState } from './subagent-limits-card-controller.ts'
 import css from './SubagentLimitsFields.module.css'
 
@@ -22,8 +22,19 @@ export function SubagentLimitsFields(props: SubagentLimitsFieldsProps) {
   const resetMaxDepth = useCallback((): void => { resetField('maxDepth') }, [resetField])
   const editCapacity = useCallback((text: string): void => { edit('maxActiveSubagents', text) }, [edit])
   const resetCapacity = useCallback((): void => { resetField('maxActiveSubagents') }, [resetField])
+  const toggleSubagents = useCallback((next: boolean): void => {
+    edit('enabled', next ? 'true' : 'false')
+  }, [edit])
   return (
     <>
+      <div className={css.enableRow}>
+        <div className={css.enableCopy}>
+          <div className={css.enableTitle}>{t('subagentEnabled')}</div>
+          <div className={css.enableHint}>{t('subagentEnabledHint')}</div>
+        </div>
+        <Switch checked={state.enabled.text === 'true'} disabled={!state.writable || state.saving}
+          label={t('subagentEnabled')} onChange={toggleSubagents} />
+      </div>
       <div className={css.limits}>
         <div className={css.limit}>
           <SettingsValueField id="plugin-config-subagent-depth" label={t('subagentMaxDepth')}

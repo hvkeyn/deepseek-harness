@@ -72,12 +72,14 @@ const graphicalContext: readonly ParityException[] = [
  * whose persona is the complete system prompt renders no Host section. A preset the Web bundle declares needs an
  * entry here.
  */
+const pluginMarket = 'HVKeyn ships the plugin market service in the Web composition for the Discover tab; the SDK profile omits the market service, so only the Desktop Agent exposes the plugin_market tool.'
+
 export const presetParityExceptions: Readonly<Record<string, readonly ParityException[]>> = {
   standard: [...graphicalContext, ...computerUseTool, ...computerUseGuidance],
   chat: [],
   ptc: [...graphicalContext, ...computerUseBinding, ...computerUseGuidance],
   minimal: computerUseTool,
-  cordis: [...graphicalContext, ...computerUseTool, ...computerUseGuidance],
+  cordis: [...graphicalContext, ...computerUseTool, ...computerUseGuidance, { kind: 'tool', key: 'plugin_market', side: 'desktop', reason: pluginMarket }],
 }
 
 const browserTransport = 'Desktop serves a browser client over its Web server; the row carries that transport, the client module roster, or the client runtime. The SDK serves JSON-RPC over stdio.'
@@ -108,6 +110,7 @@ export const presetConfigParityExceptions: readonly ParityException[] = [
   { kind: 'config', key: 'device-hub', side: 'desktop',
     reason: 'Device Hub tracks browser logins and presence for the Web client. The SDK has no browser login.' },
   ...desktopOnlyRows(desktopOnly, ['desktop-product-telemetry', 'product-analytics']),
+  { kind: 'config', key: 'plugin-market', side: 'desktop', reason: pluginMarket },
   { kind: 'config', key: 'web-runtime', side: 'desktop', reason: webSurface },
   { kind: 'config', key: 'harness-dev-context', side: 'desktop', reason: harnessSource },
   { kind: 'config', key: 'session-reference', side: 'desktop',

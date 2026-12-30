@@ -125,6 +125,11 @@ describe('LlmRuntime', () => {
     expect(isContextWindowExceededError('input is too long for this model')).toBe(true)
     expect(isContextWindowExceededError('request too large for model context')).toBe(true)
     expect(isContextWindowExceededError('input exceeds the model context window limit')).toBe(true)
+    expect(isContextWindowExceededError('request (5391 tokens) exceeds the available context size (4096 tokens)')).toBe(true)
+    expect(isContextWindowExceededError('the input length exceeds the context length')).toBe(true)
+    expect(isContextWindowExceededError('Context length exceeded. The maximum context length is 4096 tokens.')).toBe(true)
+    expect(isContextWindowExceededError('context size exceeded')).toBe(true)
+    expect(isContextWindowExceededError('Prompt is too long')).toBe(true)
   })
 
   it('does not mistake unrelated input validation for context-window overflow', () => {
@@ -132,6 +137,7 @@ describe('LlmRuntime', () => {
     expect(isContextWindowExceededError('invalid input: temperature exceeds maximum allowed value')).toBe(false)
     expect(isContextWindowExceededError('input exceeds maximum allowed value')).toBe(false)
     expect(isContextWindowExceededError('context window size must be positive')).toBe(false)
+    expect(isContextWindowExceededError('field message is too long')).toBe(false)
   })
 
   it('distinguishes exhausted account quota from transient rate limiting', () => {
@@ -813,6 +819,21 @@ describe('LlmRuntime', () => {
     expect(resolved.context).toEqual({ contextWindow: 32_000 })
     await expect(ctx.llm.resolveModelInfo('route', 'other')).resolves.toEqual({
       provider: 'route', id: 'other', name: 'other',
+    })
+  })
+
+  it('preserves a local endpoint marker through exact model resolution', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new class extends ScriptedAdapter {
+      override resolveModel(): Promise<LlmResolvedModelInfo> {
+        return Promise.resolve({ provider: 'route', id: 'model', name: 'Model', localEndpoint: true })
+      }
+    }(SCRIPT)
+    ctx.llm.registerAdapter(['route'], adapter)
+
+    await expect(ctx.llm.resolveModelInfo('route', 'model')).resolves.toEqual({
+      provider: 'route', id: 'model', name: 'Model', localEndpoint: true,
     })
   })
 

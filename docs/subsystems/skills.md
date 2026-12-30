@@ -276,6 +276,96 @@ Host service backing `ctx.remote.skills` without activating a cold Agent.
  * @throws RemoteError when the Session cannot be inspected or no registry can serve it.
  */
 @Remote async list(request: SkillListRequest, signal: AbortSignal): Promise<SkillListValue>
+
+/**
+ * List every catalog skill with its enablement, including the withheld ones.
+ * @param request - Session identity whose composition selects the registry.
+ * @param signal - caller lifetime carried by the Remote transport.
+ * @returns catalog entries and the withheld names.
+ */
+@Remote async listAdmin(request: SkillAdminListRequest, signal: AbortSignal): Promise<SkillAdminValue>
+
+/**
+ * Turn automatic attachment of enabled skills on or off. In automatic mode a
+ * Session receives the instructions of every enabled skill without a manual
+ * `/name` or a `skill` tool call; the setting is shared by every workspace.
+ * @param request - desired state; the Session is optional for the global setting.
+ * @param signal - caller lifetime carried by the Remote transport.
+ * @returns the stored state and the withheld names.
+ */
+@Remote async setAutoAttach(request: SkillAutoAttachRequest, signal: AbortSignal): Promise<SkillAutoAttachValue>
+
+/**
+ * Withhold or restore one skill. The file stays in place, so the same call
+ * reverses itself; the withheld set is stored beside the user's skill root.
+ * @param request - Session identity, skill name, and the desired state.
+ * @param signal - caller lifetime carried by the Remote transport.
+ * @returns the withheld names after the change.
+ * @throws RemoteError for an unknown session or an invalid name.
+ */
+@Remote async setEnabled(request: SkillToggleRequest, signal: AbortSignal): Promise<SkillMutationValue>
+
+/**
+ * Write a new user skill from Markdown into `<dshHome>/skills`.
+ * @param request - Session identity, kebab-case name, and Markdown body.
+ * @param signal - caller lifetime carried by the Remote transport.
+ * @returns the written path and the withheld names.
+ * @throws RemoteError for an invalid name, an oversized body, or an existing file.
+ */
+@Remote // oxlint-disable-next-line typescript/require-await -- Remote methods stay async so validation failures are promise rejections. async create(request: SkillCreateRequest, signal: AbortSignal): Promise<SkillMutationValue>
+
+/**
+ * Delete one user skill file. Only files under `<dshHome>/skills` are removed;
+ * project skills belong to their repository and are refused.
+ * @param request - Session identity and skill name.
+ * @param signal - caller lifetime carried by the Remote transport.
+ * @returns the deleted path and the withheld names.
+ * @throws RemoteError when the skill is unknown or lives outside the user root.
+ */
+@Remote async removeSkill(request: SkillRemoveRequest, signal: AbortSignal): Promise<SkillMutationValue>
+
+/**
+ * List the skills this Session actually applied: names carried by a
+ * `skill-invocation` context, from a `/name` gesture or automatic attachment.
+ * @param request - Session whose log is read.
+ * @param signal - caller lifetime carried by the Remote transport.
+ * @returns applied skill names in first-use order.
+ */
+@Remote async activeSkills(request: SkillListRequest, signal: AbortSignal): Promise<{ entries: readonly { name: string; seq: number }[] }>
+
+/**
+ * Read the published skill catalog and hash the locally installed files, so a
+ * client can show what is installed and what has an update.
+ * @param _request - optional Session; the catalog is the same for every Session.
+ * @param signal - caller lifetime carried by the Remote transport.
+ * @returns catalog entries and the installed name/hash pairs.
+ * @throws RemoteError when the index cannot be fetched or parsed.
+ */
+@Remote async fetchCatalog(_request: SkillAdminListRequest, signal: AbortSignal): Promise<SkillCatalogValue>
+
+/**
+ * Install or refresh one catalog skill into `<dshHome>/skills`.
+ * @param request - catalog skill name.
+ * @param signal - caller lifetime carried by the Remote transport.
+ * @returns the written path and its hash.
+ * @throws RemoteError for an invalid name, a missing catalog entry, a bad hash, or a failed download.
+ */
+@Remote async installSkill(request: SkillInstallRequest, signal: AbortSignal): Promise<SkillInstallValue>
+
+/**
+ * Import local skill files into `<dshHome>/skills`.
+ *
+ * A directory contributes every `.md` file directly inside it, a zip archive
+ * contributes every `.md` entry it holds at any depth, and a single file is
+ * imported on its own. A file without frontmatter receives one derived from its
+ * first `Use this …` line, because the provider ignores a skill without a name
+ * and a description.
+ * @param request - a file, directory, or zip path, with `~` expanded to the user profile.
+ * @param signal - caller lifetime carried by the Remote transport.
+ * @returns the written skills and the files left alone with their reasons.
+ * @throws RemoteError for an empty, unreadable, or broken archive path.
+ */
+@Remote // oxlint-disable-next-line typescript/require-await -- Remote methods stay async so validation failures are promise rejections. async importSkill(request: SkillImportRequest, signal: AbortSignal): Promise<SkillImportValue>
 ```
 
 Source: [`packages/api/session-controller/src/skill-catalog.ts`](../../packages/api/session-controller/src/skill-catalog.ts)

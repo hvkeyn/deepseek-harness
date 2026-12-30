@@ -1044,13 +1044,19 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
 
 /** Policy fields shared by the default policy and exact model overrides. */
 export interface CompactionPolicyConfig {
-  /** Window fraction for pressure; capped at context window minus `headroomTokens`. Defaults to `0.9`. */
+  /**
+   * Window fraction for pressure; capped at context window minus `headroomTokens` and, on
+   * local routes, the routed output reservation. Defaults to `0.9`.
+   */
   thresholdRatio?: number
-  /** Tokens of the context window the pressure trigger keeps free. Non-negative integer; defaults to `32768`. */
+  /**
+   * Tokens of the context window the pressure trigger keeps free. Non-negative integer;
+   * defaults to `32768`, scaling to 25% of small windows and 12.5% on local routes.
+   */
   headroomTokens?: number
   /**
    * `true` keeps the newest messages after the checkpoint; `false` records the newest messages and tool calls in
-   * the checkpoint as text. Defaults to `false`.
+   * the checkpoint as text. Defaults to `false`; local routes always keep the newest messages.
    */
   retainTail?: boolean
   /** With `retainTail`: recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
@@ -1077,15 +1083,17 @@ export interface CompactionPolicyConfig {
   summarizationModel?: string
   /**
    * Provider generation cap for summarization. Defaults to a configured `headroomTokens`,
-   * otherwise `65536`; an explicit cap must be positive.
+   * otherwise `65536`; an explicit cap must be positive. Local routes cap it to a quarter of
+   * the detected window, at most `16384`.
    */
   maxTokens?: number
   /**
    * Smallest output cap a summary request is sent with; an input that leaves less in the summary model's context
-   * window is made smaller first. Defaults to `16384`, or `maxTokens` when lower; an explicit value must be positive
-   * and at most `maxTokens`. Unless a summarization model is configured, a routed model whose pressure trigger
-   * leaves less is a configuration error: steps after its first request warn once and skip automatic compaction,
-   * and a model switch to it is rejected.
+   * window is made smaller first. Defaults to `16384`, or `maxTokens` when lower; an explicit
+   * value must be positive and at most `maxTokens`. Local routes clamp it to the summary output
+   * room the window leaves. Unless a summarization model is configured, a routed model whose
+   * pressure trigger leaves less is a configuration error: steps after its first request warn
+   * once and skip automatic compaction, and a model switch to it is rejected.
    */
   minSummaryTokens?: number
   /** Most times one compaction drops its oldest messages from a summary request that did not fit; `0` never drops. Defaults to `3`. */
@@ -5230,6 +5238,8 @@ export type JournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
 ```ts config-catalog
 /** Host configuration for continuable subagent capacity. */
 export interface Config {
+  /** Whether agents may start Subagents; defaults to true. */
+  enabled: Volatile<boolean>
   /** Maximum live children sharing uninterrupted continuable parent links; defaults to 8. */
   maxActiveSubagents: Volatile<number>
   /** Default delegation depth for tools without an explicit limit; defaults to 1. */
@@ -6815,6 +6825,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-chat` | — | [`packages/client/ui-chat/src/index.ts`](../packages/client/ui-chat/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-code-viewer` | — | [`packages/client/ui-code-viewer/src/index.ts`](../packages/client/ui-code-viewer/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-commands` | — | [`packages/client/ui-commands/src/index.ts`](../packages/client/ui-commands/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-connection-status` | — | [`packages/client/ui-connection-status/src/index.ts`](../packages/client/ui-connection-status/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-connector-account` | — | [`packages/client/ui-connector-account/src/index.ts`](../packages/client/ui-connector-account/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-connectors` | — | [`packages/experimental/client-ui-connectors/src/index.ts`](../packages/experimental/client-ui-connectors/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-conversation` | — | [`packages/client/ui-conversation/src/index.ts`](../packages/client/ui-conversation/src/index.ts) |
@@ -6856,6 +6867,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-settings-general` | — | [`packages/client/ui-settings-general/src/index.ts`](../packages/client/ui-settings-general/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-session-log` | — | [`packages/client/ui-settings-session-log/src/index.ts`](../packages/client/ui-settings-session-log/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-shell` | — | [`packages/client/ui-settings-shell/src/index.ts`](../packages/client/ui-settings-shell/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-settings-skills` | — | [`packages/client/ui-settings-skills/src/index.ts`](../packages/client/ui-settings-skills/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-subagent` | — | [`packages/client/ui-settings-subagent/src/index.ts`](../packages/client/ui-settings-subagent/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-web-search` | — | [`packages/client/ui-settings-web-search/src/index.ts`](../packages/client/ui-settings-web-search/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-shortcuts` | — | [`packages/client/ui-shortcuts/src/index.ts`](../packages/client/ui-shortcuts/src/index.ts) |

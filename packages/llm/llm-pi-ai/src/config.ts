@@ -250,6 +250,12 @@ export interface ResolvedPiAiProviderProfile
    * own, so a catalog capability must not appear here.
    */
   configuredMaxTokens: ReadonlyMap<string, number>
+  /**
+   * Models whose context window came from the default fallback instead of the
+   * model entry, the installed catalog, or an explicit route default. Local
+   * routes probe the server for these models' real capacity.
+   */
+  fallbackContextModels: ReadonlySet<string>
 }
 
 /** Plugin configuration: the provider routes this instance owns. */
@@ -603,6 +609,9 @@ export function resolveProfiles(
       ...rest.headers === undefined ? {} : { headers: { ...rest.headers } },
       ...rest.thinkingBudgets === undefined ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },
       configuredMaxTokens: catalog?.configuredMaxTokens ?? new Map(),
+      fallbackContextModels: (source.defaultContextWindow ?? DEFAULT_CONTEXT_WINDOW) === DEFAULT_CONTEXT_WINDOW
+        ? catalog?.fallbackContextModels ?? new Set()
+        : new Set(),
       modelErrors: catalog?.modelErrors ?? new Map(),
       ...piProvider === undefined ? {} : { piProvider },
       ...catalogError === undefined ? {} : { catalogError },

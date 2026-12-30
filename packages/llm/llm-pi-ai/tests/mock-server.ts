@@ -77,14 +77,25 @@ export async function mockServer(script: {
   const responseClosed = Promise.withResolvers<undefined>()
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     let timer: ReturnType<typeof setTimeout> | undefined
+    let capabilityProbe = false
     response.on('close', () => {
       clearTimeout(timer)
-      closedResponses += 1
-      responseClosed.resolve(undefined)
+      if (!capabilityProbe) {
+        closedResponses += 1
+        responseClosed.resolve(undefined)
+      }
     })
     const chunks: Buffer[] = []
     request.on('data', (chunk: Buffer) => { chunks.push(chunk) })
     request.on('end', () => {
+      // Capability probes from local-route context detection are metadata reads,
+      // not scripted model turns; answer 404 without consuming a behavior.
+      if (request.headers['x-dsh-capability-probe'] === 'local-context') {
+        capabilityProbe = true
+        response.writeHead(404, { 'content-type': 'application/json' })
+        response.end('{}')
+        return
+      }
       const bytes = Buffer.concat(chunks)
       // Codex SSE requests use zstd compression when the host supports it.
       const body = (request.headers['content-encoding'] === 'zstd' ? zstdDecompressSync(bytes) : bytes).toString('utf8')

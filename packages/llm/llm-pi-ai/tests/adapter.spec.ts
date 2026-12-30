@@ -130,6 +130,174 @@ describe('PiAiAdapter provider routing', () => {
     expect(server.paths).toEqual(['/chat/completions'])
   })
 
+  it('detects a local model context window instead of using the fallback', async () => {
+    const fetched: string[] = []
+    const headersSeen: Headers[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      let url: string
+      if (typeof input === 'string') url = input
+      else if (input instanceof URL) url = input.toString()
+      else url = input.url
+      fetched.push(url)
+      headersSeen.push(new Headers(init?.headers))
+      if (url === 'http://127.0.0.1:11434/props') {
+        return new Response(JSON.stringify({ default_generation_settings: { n_ctx: 4096 } }), { status: 200 })
+      }
+      return new Response('not found', { status: 404 })
+    })
+    try {
+      const adapter = adapterOf({
+        local: {
+          api: 'openai-completions',
+          baseURL: 'http://127.0.0.1:11434/v1',
+          headers: { 'X-Route': 'local' },
+          models: [{ id: 'llama3' }],
+        },
+      })
+      const info = await adapter.resolveModel('local', 'llama3')
+      expect(info.context).toEqual({ contextWindow: 4096 })
+      expect(info.localEndpoint).toBe(true)
+      expect(fetched).toContain('http://127.0.0.1:11434/props')
+      expect(headersSeen.some(headers => headers.get('x-route') === 'local')).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('shares an in-flight local probe, caches its result, and survives a missing credential', async () => {
+    let probes = 0
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    vi.stubGlobal('fetch', async () => {
+      probes += 1
+      await gate
+      return new Response(JSON.stringify({ default_generation_settings: { n_ctx: 2048 } }), { status: 200 })
+    })
+    try {
+      const adapter = new PiAiAdapter({
+        profiles: () => resolveProfiles({
+          local: { api: 'openai-completions', baseURL: 'http://127.0.0.1:11434/v1', models: [{ id: 'llama3' }] },
+        }),
+        resolveApiKey: () => Promise.resolve(undefined),
+        auth: memoryAuth(),
+      })
+      const first = adapter.resolveModel('local', 'llama3')
+      const second = adapter.resolveModel('local', 'llama3')
+      release()
+      const [one, two] = await Promise.all([first, second])
+      expect(one.context).toEqual({ contextWindow: 2048 })
+      expect(two.context).toEqual({ contextWindow: 2048 })
+      expect(probes).toBe(6)
+      const cached = await adapter.resolveModel('local', 'llama3')
+      expect(cached.context).toEqual({ contextWindow: 2048 })
+      expect(probes).toBe(6)
+      probes = 0
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60_000)
+      try {
+        expect((await adapter.resolveModel('local', 'llama3')).context).toEqual({ contextWindow: 2048 })
+        expect(probes).toBe(6)
+      } finally {
+        now.mockRestore()
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('probes a local model when the route credential cannot be resolved', async () => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      let url: string
+      if (typeof input === 'string') url = input
+      else if (input instanceof URL) url = input.toString()
+      else url = input.url
+      if (url === 'http://127.0.0.1:11434/props') {
+        return new Response(JSON.stringify({ default_generation_settings: { n_ctx: 4096 } }), { status: 200 })
+      }
+      return new Response('not found', { status: 404 })
+    })
+    try {
+      const adapter = new PiAiAdapter({
+        profiles: () => resolveProfiles({
+          local: { api: 'openai-completions', baseURL: 'http://127.0.0.1:11434/v1', models: [{ id: 'llama3' }] },
+        }),
+        resolveApiKey: () => Promise.reject(new Error('missing credential')),
+        auth: memoryAuth(),
+      })
+      expect((await adapter.resolveModel('local', 'llama3')).context).toEqual({ contextWindow: 4096 })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('leaves remote fallback models untouched without probing', async () => {
+    let probed = false
+    vi.stubGlobal('fetch', async () => {
+      probed = true
+      return new Response('not found', { status: 404 })
+    })
+    try {
+      const adapter = adapterOf({
+        remote: { api: 'openai-completions', baseURL: 'https://gateway.test/v1', models: [{ id: 'bare' }] },
+      })
+      const info = await adapter.resolveModel('remote', 'bare')
+      expect(info.context).toEqual({ contextWindow: 1_000_000 })
+      expect(info).not.toHaveProperty('localEndpoint')
+      expect(probed).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('caps an explicit local context window at the reported per-request capacity', async () => {
+    let probed = false
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      probed = true
+      let url: string
+      if (typeof input === 'string') url = input
+      else if (input instanceof URL) url = input.toString()
+      else url = input.url
+      if (url === 'http://127.0.0.1:11434/api/v1/models') {
+        return new Response(JSON.stringify({
+          models: [{
+            key: 'llama3',
+            loaded_instances: [{ config: { context_length: 32_768, parallel: 2 } }],
+          }],
+        }), { status: 200 })
+      }
+      return new Response('not found', { status: 404 })
+    })
+    try {
+      const adapter = adapterOf({
+        local: {
+          api: 'openai-completions',
+          baseURL: 'http://127.0.0.1:11434/v1',
+          models: [{ id: 'llama3', contextWindow: 32_768 }],
+        },
+      })
+      const info = await adapter.resolveModel('local', 'llama3')
+      expect(info.context).toEqual({ contextWindow: 16_384 })
+      expect(info.localEndpoint).toBe(true)
+      expect(probed).toBe(true)
+
+      vi.stubGlobal('fetch', async () => {
+        probed = true
+        return new Response('not found', { status: 404 })
+      })
+      probed = false
+      const unreported = adapterOf({
+        local: {
+          api: 'openai-completions',
+          baseURL: 'http://127.0.0.1:11434/v1',
+          models: [{ id: 'llama3', contextWindow: 32_768 }],
+        },
+      })
+      expect((await unreported.resolveModel('local', 'llama3')).context).toEqual({ contextWindow: 32_768 })
+      expect(probed).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('keeps prepared model metadata and dispatch on one profile snapshot', async () => {
     const first = await mockServer([{ events: textEvents }])
     const second = await mockServer([])

@@ -7,6 +7,9 @@
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-exec-host-policy'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
@@ -30,6 +33,8 @@ export const name = 'tool-skill'
 export const inject = ['agents', 'tools', 'skills', 'workingDirectory']
 
 const DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH = 500
+/** Ceiling for one step's automatic skill instructions, in characters. */
+const AUTO_ATTACH_MAX_BYTES = 64_000
 /**
  * Durable provider and item records for one published session skill catalog. The catalog is a
  * `catalog`-form context, so it records the entries it published beside the
@@ -59,6 +64,13 @@ declare module '@deepseek-ai/dsh-llm/types' {
  */
 interface SkillLookup extends SkillViewOptions {
   readonly switchable: boolean
+}
+
+/** The pre-step event fields the skill listeners read. */
+interface PreStepInput {
+  readonly agent: Agent
+  readonly messages: UserMessage[]
+  readonly signal: AbortSignal
 }
 
 /** Durable entry list mirroring the rendered catalog lines, for non-model consumers. */
@@ -212,17 +224,37 @@ export function apply(ctx: Context, config: Config = {}): void {
   })
   ctx.tools.register(skillTool)
 
+  /** Build the injected user message and rendered text for one applied skill. */
+  const skillInjection = (
+    definition: NonNullable<Awaited<ReturnType<typeof ctx.skills.get>>>,
+    lookup: SkillLookup,
+    name: string,
+    auto: boolean,
+  ): { message: UserMessage; text: string } => {
+    const source: SkillInvocationSource = auto
+      ? { kind: 'skill-invocation', name, form: 'instructions', auto: true }
+      : { kind: 'skill-invocation', name, form: 'instructions' }
+    const text = renderSkillContent({ ...definition, ...located(definition.resourceBase, lookup) })
+    return { message: createUserMessage({ content: [{ type: 'text', text }], source }), text }
+  }
+
+  /** Run one pre-step waterfall step that appends the injected messages it produced. */
+  const withInjections = (
+    produce: (input: PreStepInput) => Promise<UserMessage[]>,
+  ) => async (input: PreStepInput, next: () => Promise<PreStepDecision>): Promise<PreStepDecision> => {
+    const decision = await next()
+    if (decision.kind === 'reject') return decision
+    const injections = await produce(input)
+    if (injections.length === 0) return decision
+    return { ...decision, messages: [...decision.messages, ...injections] }
+  }
+
   // Only direct user messages can invoke a skill with a leading /name, including skills hidden from
   // the model. Register before the catalog listener so the returning waterfall appends the requested
   // instructions after the catalog. Leave unknown tokens untouched.
-  ctx.on('agent/pre-step', async (
-    { agent, messages, signal },
-    next,
-  ): Promise<PreStepDecision> => {
-    const decision = await next()
-    if (decision.kind === 'reject') return decision
+  ctx.on('agent/pre-step', withInjections(async ({ agent, messages, signal }) => {
     const names = invokedSkillNames(messages).filter(name => !excludedSkills.has(name))
-    if (names.length === 0) return decision
+    if (names.length === 0) return []
     signal.throwIfAborted()
     const lookup = await lookupFor(agent, signal)
     const injections: UserMessage[] = []
@@ -234,15 +266,36 @@ export function apply(ctx: Context, config: Config = {}): void {
       // on the loaded definition — the single lookup that produces what is
       // actually injected.
       if (skill === undefined || !isUserInvocable(skill) || !usable(lookup, skill)) continue
-      const source: SkillInvocationSource = { kind: 'skill-invocation', name, form: 'instructions' }
-      injections.push(createUserMessage({
-        content: [{ type: 'text', text: renderSkillContent({ ...skill, ...located(skill.resourceBase, lookup) }) }],
-        source,
-      }))
+      injections.push(skillInjection(skill, lookup, name, false).message)
     }
-    if (injections.length === 0) return decision
-    return { ...decision, messages: [...decision.messages, ...injections] }
-  })
+    return injections
+  }))
+
+  // Automatic attachment: a documented offline preference in `~/.dsh/skills.json`
+  // puts the instructions of every enabled skill into the step, so a machine
+  // without the catalog still follows the local checklists. The mode is off by
+  // default; the Skills settings tab owns the switch. Injections are marked
+  // `auto` so the composer dock does not count them as user-applied skills.
+  ctx.on('agent/pre-step', withInjections(async ({ agent, signal }) => {
+    if (!readAutoAttach()) return []
+    const lookup = await lookupFor(agent, signal)
+    const already = await attachedSkillNames(agent)
+    const snapshot = await ctx.skills.snapshot(lookup)
+    signal.throwIfAborted()
+    const injections: UserMessage[] = []
+    let budget = AUTO_ATTACH_MAX_BYTES
+    for (const skill of snapshot.skills.filter(isModelInvocable)) {
+      if (already.has(skill.name) || budget <= 0) continue
+      const definition = await ctx.skills.get(skill.name, lookup)
+      signal.throwIfAborted()
+      if (definition === undefined || !usable(lookup, definition)) continue
+      const injection = skillInjection(definition, lookup, skill.name, true)
+      if (injection.text.length > budget) continue
+      budget -= injection.text.length
+      injections.push(injection.message)
+    }
+    return injections
+  }))
 
   // Register after the tool so reverse teardown removes guidance first. The listener shares the
   // tool's registration scope: every Agent under it receives the catalog, including one whose
@@ -303,7 +356,7 @@ function renderCatalogMessage(entries: SkillCatalogSource['entries'], incomplete
         ...incomplete ? [incompleteCatalogNotice(), ''] : [],
         entries.length === 0
           ? 'Wait for an updated catalog before calling the `skill` tool. Do not infer skill instructions from an empty catalog.'
-          : "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
+          : "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load only the skills the current task needs, one at a time; call the `skill` tool again later when another task needs a different skill, then follow each loaded skill's full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
         'A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.',
         '</system-reminder>',
       ].join('\n'),
@@ -470,6 +523,39 @@ function invokedSkillNames(messages: readonly UserMessage[]): string[] {
         if (name !== undefined && !names.includes(name)) names.push(name)
       }
     }
+  }
+  return names
+}
+
+/**
+ * Read the automatic-attachment preference beside the user's skill root.
+ * @returns whether enabled skills should be attached to every step.
+ */
+function readAutoAttach(): boolean {
+  const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(home, 'skills.json'), 'utf8'))
+    return typeof parsed === 'object' && parsed !== null
+      && (parsed as { autoAttach?: unknown }).autoAttach === true
+  } catch {
+    // Attachment is a preference, not a precondition: an unreadable file leaves it off.
+    return false
+  }
+}
+
+/**
+ * Collect the skills this Session already carries in its history.
+ * @param agent - Session owner whose log is scanned.
+ * @returns names injected by a `/name` gesture, the `skill` tool, or an earlier attachment.
+ */
+async function attachedSkillNames(agent: Agent): Promise<Set<string>> {
+  const names = new Set<string>()
+  const events = await agent.session.readEvents()
+  for (const event of events) {
+    if (event.type !== 'user/message') continue
+    const source = event.data.source
+    if (source.kind !== 'skill-invocation') continue
+    names.add(source.name)
   }
   return names
 }

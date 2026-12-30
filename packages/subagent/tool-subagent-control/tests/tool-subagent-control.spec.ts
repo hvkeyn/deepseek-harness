@@ -28,6 +28,7 @@ import { parkParent } from './park-parent.ts'
 import { TestSessionQuery } from './test-session-query.ts'
 import { loadStoredSession } from '../../subagent/tests/persistence-helpers.ts'
 import { bindSubagentActivation } from '../../subagent/tests/manager-internals.ts'
+import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 
 /** One scripted response that may wait on a caller-released gate before streaming. */
 interface GatedEntry {
@@ -64,7 +65,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
-async function setupWith(adapter: MockAdapter | GatedAdapter, park = true) {
+async function setupWith(adapter: MockAdapter | GatedAdapter, park = true, liveSubagents = false) {
   const ctx = new Context()
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
@@ -74,19 +75,44 @@ async function setupWith(adapter: MockAdapter | GatedAdapter, park = true) {
   await ctx.plugin(TestSessionQuery)
   await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  const live = liveSubagents ? await liveConfig(ctx, SubagentRuntime) : undefined
+  if (!liveSubagents) await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(SubagentFork, { providerName: 'fork' })
   const controlFiber = await ctx.plugin(tool)
   ctx.llm.registerAdapter(['mock'], adapter)
   const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
   if (park) parkParent(ctx, parent)
-  return { ctx, parent, adapter, controlFiber }
+  return { ctx, parent, adapter, controlFiber, live }
 }
 
 async function setup(script: ConstructorParameters<typeof MockAdapter>[0]) {
   return setupWith(new MockAdapter(script))
 }
+
+describe('Subagent enable setting', () => {
+  it('hides control tools and identity guidance while Subagents are disabled', async () => {
+    const { ctx, parent, live } = await setupWith(new MockAdapter([]), true, true)
+    if (live === undefined) throw new Error('expected live subagent settings')
+    const prompt = async () => renderContextSnapshot(await ctx.systemPrompt.assemble({ agent: parent }))
+    expect(ctx.tools.get('send_message')).toBeDefined()
+    expect(ctx.tools.get('list_agents')).toBeDefined()
+    expect(await prompt()).toContain('You are the root agent')
+    await live.update({ enabled: false })
+    expect(ctx.tools.get('send_message')).toBeUndefined()
+    expect(ctx.tools.get('list_agents')).toBeUndefined()
+    expect(ctx.tools.get('wait_agent')).toBeUndefined()
+    expect(ctx.tools.get('interrupt_agent')).toBeUndefined()
+    expect(await prompt()).not.toContain('You are the root agent')
+    await live.update({ enabled: false })
+    expect(ctx.tools.get('send_message')).toBeUndefined()
+    await live.update({ enabled: true })
+    expect(ctx.tools.get('send_message')).toBeDefined()
+    expect(await prompt()).toContain('You are the root agent')
+    await live.update({ enabled: true })
+    expect(ctx.tools.get('send_message')).toBeDefined()
+  })
+})
 
 function text(result: { content: readonly { type: string; text?: string }[] }): string {
   return result.content.filter(block => block.type === 'text').map(block => block.text).join('')

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Estado da conexão com a internet",
+    "description": "Mostra se os endpoints públicos da internet estão acessíveis, lentos ou offline."
+  }
+}
